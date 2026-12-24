@@ -40,6 +40,7 @@ export const csrfProtection = (
   }
 
   if (!requestOrigin || !allowedOriginSet.has(requestOrigin)) {
+   
     res.status(403).json({
       success: false,
       message: "Request origin is not allowed",

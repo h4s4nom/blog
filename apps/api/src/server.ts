@@ -8,6 +8,7 @@ import { csrfProtection } from "./middlewares/csrf.middleware.js";
 
 
 
+
 const app = express();
 
 const PORT = process.env.API_PORT || 4000;
@@ -59,6 +60,8 @@ app.get("/api/v1/health/db", async (_req, res) => {
     });
   }
 });
+
+
 
 app.listen(PORT, () => {
   console.log(`API running at http://localhost:${PORT}`);

@@ -1,855 +1,855 @@
-generator client {
-  provider = "prisma-client-js"
-}
-
-datasource db {
-  provider = "postgresql"
-}
-
-// ============================================
-// ENUMS
-// ============================================
-
-enum UserStatus {
-  PENDING
-  ACTIVE
-  SUSPENDED
-  DEACTIVATED
-}
-
-enum ArticleStatus {
-  DRAFT
-  IN_REVIEW
-  APPROVED
-  SCHEDULED
-  PUBLISHED
-  ARCHIVED
-}
-
-enum ArticleAuthorRole {
-  PRIMARY
-  CONTRIBUTOR
-}
-
-enum MediaStatus {
-  PENDING
-  PROCESSING
-  READY
-  FAILED
-}
-
-enum MediaResourceType {
-  IMAGE
-  VIDEO
-  RAW
-}
-
-enum AffiliateLinkStatus {
-  ACTIVE
-  INACTIVE
-  ARCHIVED
-}
-
-enum AffiliateClickDevice {
-  DESKTOP
-  MOBILE
-  TABLET
-  UNKNOWN
-}
-
-enum PageStatus {
-  DRAFT
-  PUBLISHED
-  ARCHIVED
-}
-
-enum PageSectionType {
-  HERO
-  FEATURED_ARTICLES
-  LATEST_ARTICLES
-  CATEGORY_SHOWCASE
-  TRENDING_ARTICLES
-  CONTENT_BANNER
-  AUTHOR_HIGHLIGHTS
-  AFFILIATE_RECOMMENDATIONS
-  CUSTOM_CONTENT
-}
-
-enum DesignConfigStatus {
-  DRAFT
-  PUBLISHED
-  ARCHIVED
-}
-
-enum MenuLocation {
-  HEADER
-  FOOTER
-  CUSTOM
-}
-
-enum RedirectType {
-  PERMANENT
-  TEMPORARY
-}
-
-enum AnalyticsEventType {
-  PAGE_VIEW
-  ARTICLE_VIEW
-  SEARCH
-}
-
-enum AnalyticsDeviceCategory {
-  DESKTOP
-  MOBILE
-  TABLET
-  UNKNOWN
-}
-
-enum NotificationType {
-  ARTICLE_REVIEW_REQUESTED
-  ARTICLE_APPROVED
-  ARTICLE_REJECTED
-  ARTICLE_PUBLISHED
-  SCHEDULED_PUBLISH_FAILED
-  SYSTEM_ALERT
-  SECURITY_ALERT
-}
-
-enum AuditAction {
-  CREATE
-  UPDATE
-  DELETE
-  PUBLISH
-  UNPUBLISH
-  ARCHIVE
-  RESTORE
-  LOGIN
-  LOGOUT
-  ROLE_CHANGE
-  PERMISSION_CHANGE
-  SETTINGS_CHANGE
-}
-
-// ============================================
-// USER
-// ============================================
-
-model User {
-  id           String @id @default(uuid()) @db.Uuid
-  name         String @db.VarChar(120)
-  email        String @unique @db.VarChar(255)
-  passwordHash String @db.VarChar(255)
-
-  status          UserStatus @default(PENDING)
-  emailVerifiedAt DateTime?  @db.Timestamptz(6)
-  lastLoginAt     DateTime?  @db.Timestamptz(6)
-
-  // SEO - Author profile
-  seoTitle       String? @db.VarChar(255)
-  seoDescription String? @db.VarChar(320)
-  canonicalUrl   String? @db.VarChar(2048)
-  noIndex        Boolean @default(false)
-  noFollow       Boolean @default(false)
-  ogImageUrl     String? @db.Text
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  roles         UserRole[]
-  sessions      Session[]
-  notifications Notification[]
-  auditLogs     AuditLog[]
-
-  createdArticles   Article[]    @relation("ArticleCreator")
-  updatedArticles   Article[]    @relation("ArticleUpdater")
-  reviewedArticles  Article[]    @relation("ArticleReviewer")
-  publishedArticles Article[]    @relation("ArticlePublisher")
-  uploadedMedia     MediaAsset[] @relation("MediaUploader")
-
-  articleAuthors   ArticleAuthor[]
-  articleRevisions ArticleRevision[] @relation("RevisionCreator")
-
-  @@index([status])
-  @@index([createdAt])
-  @@map("users")
-}
-
-// ============================================
-// ROLE
-// ============================================
-
-model Role {
-  id          String  @id @default(uuid()) @db.Uuid
-  name        String  @unique @db.VarChar(100)
-  slug        String  @unique @db.VarChar(100)
-  description String? @db.VarChar(500)
-  isSystem    Boolean @default(false)
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  users       UserRole[]
-  permissions RolePermission[]
-
-  @@map("roles")
-}
-
-// ============================================
-// PERMISSION
-// ============================================
-
-model Permission {
-  id          String  @id @default(uuid()) @db.Uuid
-  key         String  @unique @db.VarChar(150)
-  name        String  @db.VarChar(120)
-  description String? @db.VarChar(500)
-  group       String  @db.VarChar(100)
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-
-  roles RolePermission[]
-
-  @@index([group])
-  @@map("permissions")
-}
-
-// ============================================
-// USER ROLE - JUNCTION TABLE
-// ============================================
-
-model UserRole {
-  userId     String   @db.Uuid
-  roleId     String   @db.Uuid
-  assignedAt DateTime @default(now()) @db.Timestamptz(6)
-
-  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
-  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
-
-  @@id([userId, roleId])
-  @@index([roleId])
-  @@map("user_roles")
-}
-
-// ============================================
-// ROLE PERMISSION - JUNCTION TABLE
-// ============================================
-
-model RolePermission {
-  roleId       String   @db.Uuid
-  permissionId String   @db.Uuid
-  assignedAt   DateTime @default(now()) @db.Timestamptz(6)
-
-  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
-
-  @@id([roleId, permissionId])
-  @@index([permissionId])
-  @@map("role_permissions")
-}
-
-// ============================================
-// SESSION
-// ============================================
-
-model Session {
-  id        String @id @default(uuid()) @db.Uuid
-  userId    String @db.Uuid
-  tokenHash String @unique @db.VarChar(255)
-
-  userAgent  String?   @db.VarChar(500)
-  expiresAt  DateTime  @db.Timestamptz(6)
-  lastSeenAt DateTime? @db.Timestamptz(6)
-  revokedAt  DateTime? @db.Timestamptz(6)
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, expiresAt])
-  @@index([expiresAt])
-  @@index([revokedAt])
-  @@map("sessions")
-}
-
-model Article {
-  id String @id @default(uuid()) @db.Uuid
-
-  title   String  @db.VarChar(255)
-  slug    String  @unique @db.VarChar(300)
-  excerpt String? @db.VarChar(500)
-
-  // Tiptap document: canonical content
-  content     Json    @db.JsonB
-  contentHtml String? @db.Text
-
-  status ArticleStatus @default(DRAFT)
-
-  scheduledAt DateTime? @db.Timestamptz(6)
-  publishedAt DateTime? @db.Timestamptz(6)
-  archivedAt  DateTime? @db.Timestamptz(6)
-
-  createdById   String    @db.Uuid
-  updatedById   String?   @db.Uuid
-  reviewedById  String?   @db.Uuid
-  reviewedAt    DateTime? @db.Timestamptz(6)
-  publishedById String?   @db.Uuid
-
-  // SEO
-  seoTitle           String? @db.VarChar(255)
-  seoDescription     String? @db.VarChar(320)
-  canonicalUrl       String? @db.VarChar(2048)
-  noIndex            Boolean @default(false)
-  noFollow           Boolean @default(false)
-  ogTitle            String? @db.VarChar(255)
-  ogDescription      String? @db.VarChar(320)
-  ogImageUrl         String? @db.Text
-  twitterTitle       String? @db.VarChar(255)
-  twitterDescription String? @db.VarChar(320)
-  twitterImageUrl    String? @db.Text
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  featuredImageId String? @db.Uuid
-
-  featuredImage MediaAsset? @relation("ArticleFeaturedImage", fields: [featuredImageId], references: [id], onDelete: SetNull)
-
-  // User relationships
-  createdBy   User  @relation("ArticleCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  updatedBy   User? @relation("ArticleUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
-  reviewedBy  User? @relation("ArticleReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  publishedBy User? @relation("ArticlePublisher", fields: [publishedById], references: [id], onDelete: SetNull)
-
-  // Related records
-  authors         ArticleAuthor[]
-  revisions       ArticleRevision[]
-  categories      ArticleCategory[]
-  tags            ArticleTag[]
-  affiliateLinks  ArticleAffiliateLink[]
-  analyticsEvents AnalyticsEvent[]
-
-  searchVector Unsupported("tsvector")?
-
-  @@index([status, publishedAt])
-  @@index([scheduledAt])
-  @@index([createdById])
-  @@index([createdAt])
-  @@index([searchVector(ops: raw("tsvector_ops"))], type: Gin, map: "articles_search_vector_idx")
-  @@map("articles")
-}
-
-model ArticleAuthor {
-  id        String            @id @default(uuid()) @db.Uuid
-  articleId String            @db.Uuid
-  userId    String            @db.Uuid
-  role      ArticleAuthorRole
-  position  Int               @default(0)
-
-  assignedAt DateTime @default(now()) @db.Timestamptz(6)
-
-  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([articleId, userId])
-  @@index([userId])
-  @@index([articleId, role])
-  @@map("article_authors")
-}
-
-model ArticleRevision {
-  id        String @id @default(uuid()) @db.Uuid
-  articleId String @db.Uuid
-  version   Int
-
-  title   String  @db.VarChar(255)
-  slug    String  @db.VarChar(300)
-  excerpt String? @db.VarChar(500)
-
-  content     Json    @db.JsonB
-  contentHtml String? @db.Text
-
-  changeSummary String? @db.VarChar(500)
-
-  createdById String   @db.Uuid
-  createdAt   DateTime @default(now()) @db.Timestamptz(6)
-
-  article   Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
-  createdBy User    @relation("RevisionCreator", fields: [createdById], references: [id], onDelete: Restrict)
-
-  @@unique([articleId, version])
-  @@index([createdById])
-  @@index([articleId, createdAt])
-  @@map("article_revisions")
-}
-
-model Category {
-  id             String  @id @default(uuid()) @db.Uuid
-  name           String  @db.VarChar(120)
-  slug           String  @unique @db.VarChar(150)
-  description    String? @db.VarChar(500)
-  seoTitle       String? @db.VarChar(255)
-  seoDescription String? @db.VarChar(320)
-  canonicalUrl   String? @db.VarChar(2048)
-  noIndex        Boolean @default(false)
-  noFollow       Boolean @default(false)
-  ogImageUrl     String? @db.Text
-
-  parentId String? @db.Uuid
-
-  isActive Boolean @default(true)
-  position Int     @default(0)
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
-  children Category[] @relation("CategoryHierarchy")
-
-  articles ArticleCategory[]
-
-  @@index([parentId])
-  @@index([isActive, position])
-  @@map("categories")
-}
-
-model ArticleCategory {
-  articleId  String  @db.Uuid
-  categoryId String  @db.Uuid
-  isPrimary  Boolean @default(false)
-
-  assignedAt DateTime @default(now()) @db.Timestamptz(6)
-
-  article  Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
-  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-
-  @@id([articleId, categoryId])
-  @@index([categoryId])
-  @@index([articleId, isPrimary])
-  @@map("article_categories")
-}
-
-model Tag {
-  id          String  @id @default(uuid()) @db.Uuid
-  name        String  @unique @db.VarChar(100)
-  slug        String  @unique @db.VarChar(120)
-  description String? @db.VarChar(300)
-
-  // SEO
-  seoTitle       String? @db.VarChar(255)
-  seoDescription String? @db.VarChar(320)
-  canonicalUrl   String? @db.VarChar(2048)
-  noIndex        Boolean @default(false)
-  noFollow       Boolean @default(false)
-  ogImageUrl     String? @db.Text
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  articles ArticleTag[]
-
-  @@map("tags")
-}
-
-model ArticleTag {
-  articleId String @db.Uuid
-  tagId     String @db.Uuid
-
-  assignedAt DateTime @default(now()) @db.Timestamptz(6)
-
-  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
-  tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
-
-  @@id([articleId, tagId])
-  @@index([tagId])
-  @@map("article_tags")
-}
-
-model MediaAsset {
-  id String @id @default(uuid()) @db.Uuid
-
-  // Storage provider information
-  provider        String  @default("cloudinary") @db.VarChar(50)
-  publicId        String  @db.VarChar(500)
-  providerAssetId String? @db.VarChar(255)
-
-  // Original file information
-  originalFilename String            @db.VarChar(255)
-  displayName      String?           @db.VarChar(255)
-  mimeType         String            @db.VarChar(150)
-  format           String            @db.VarChar(50)
-  resourceType     MediaResourceType @default(IMAGE)
-
-  // Storage URL
-  secureUrl String @db.Text
-
-  // File dimensions and size
-  width    Int?
-  height   Int?
-  fileSize BigInt
-
-  // Media library information
-  altText     String? @db.VarChar(500)
-  caption     String? @db.VarChar(500)
-  description String? @db.Text
-
-  // Optional technical metadata
-  checksum String? @db.VarChar(128)
-  metadata Json?   @db.JsonB
-
-  status MediaStatus @default(PENDING)
-
-  // Ownership
-  uploadedById String @db.Uuid
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  uploadedBy User @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
-
-  variants         MediaVariant[]
-  featuredArticles Article[]      @relation("ArticleFeaturedImage")
-
-  @@unique([provider, publicId])
-  @@index([uploadedById])
-  @@index([status, createdAt])
-  @@index([resourceType])
-  @@index([mimeType])
-  @@map("media_assets")
-}
-
-model MediaVariant {
-  id      String @id @default(uuid()) @db.Uuid
-  mediaId String @db.Uuid
-
-  variantKey String @db.VarChar(100)
-
-  publicId  String @db.VarChar(500)
-  secureUrl String @db.Text
-
-  format   String @db.VarChar(50)
-  width    Int?
-  height   Int?
-  fileSize BigInt
-
-  // Cloudinary transformation details
-  transformation Json? @db.JsonB
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-
-  media MediaAsset @relation(fields: [mediaId], references: [id], onDelete: Cascade)
-
-  @@unique([mediaId, variantKey])
-  @@map("media_variants")
-}
-
-model AffiliateLink {
-  id             String              @id @default(uuid()) @db.Uuid
-  productName    String
-  merchantName   String
-  destinationUrl String              @db.Text
-  affiliateUrl   String              @db.Text
-  productPrice   Decimal?            @db.Decimal(12, 2)
-  currency       String?             @db.VarChar(3)
-  status         AffiliateLinkStatus @default(ACTIVE)
-  description    String?             @db.Text
-  metadata       Json?
-  createdAt      DateTime            @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime            @updatedAt @db.Timestamptz(6)
-
-  articleLinks ArticleAffiliateLink[]
-
-  @@index([productName])
-  @@index([merchantName])
-  @@index([status])
-  @@map("affiliate_links")
-}
-
-model ArticleAffiliateLink {
-  id              String   @id @default(uuid()) @db.Uuid
-  articleId       String   @db.Uuid
-  affiliateLinkId String   @db.Uuid
-  buttonLabel     String   @default("Check Price")
-  placement       String   @default("CONTENT")
-  position        Int      @default(0)
-  createdAt       DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt       DateTime @updatedAt @db.Timestamptz(6)
-
-  article       Article          @relation(fields: [articleId], references: [id], onDelete: Cascade)
-  affiliateLink AffiliateLink    @relation(fields: [affiliateLinkId], references: [id], onDelete: Restrict)
-  clicks        AffiliateClick[]
-
-  @@unique([articleId, affiliateLinkId, placement, position])
-  @@index([articleId, position])
-  @@index([affiliateLinkId])
-  @@map("article_affiliate_links")
-}
-
-model AffiliateClick {
-  id                     String               @id @default(uuid()) @db.Uuid
-  articleAffiliateLinkId String               @db.Uuid
-  device                 AffiliateClickDevice @default(UNKNOWN)
-  browser                String?              @db.VarChar(100)
-  countryCode            String?              @db.VarChar(2)
-  referrerCategory       String?              @db.VarChar(50)
-  clickedAt              DateTime             @default(now()) @db.Timestamptz(6)
-
-  articleAffiliateLink ArticleAffiliateLink @relation(fields: [articleAffiliateLinkId], references: [id], onDelete: Restrict)
-
-  @@index([articleAffiliateLinkId, clickedAt])
-  @@index([clickedAt])
-  @@index([countryCode, clickedAt])
-  @@map("affiliate_clicks")
-}
-
-model SiteSetting {
-  id        String   @id @default(uuid()) @db.Uuid
-  key       String   @unique @db.VarChar(150)
-  value     Json
-  group     String   @default("GENERAL") @db.VarChar(100)
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  @@index([group])
-  @@map("site_settings")
-}
-
-model DesignConfiguration {
-  id          String             @id @default(uuid()) @db.Uuid
-  name        String             @default("Default Design")
-  config      Json
-  status      DesignConfigStatus @default(DRAFT)
-  version     Int                @default(1)
-  publishedAt DateTime?          @db.Timestamptz(6)
-  createdAt   DateTime           @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime           @updatedAt @db.Timestamptz(6)
-
-  @@index([status])
-  @@index([createdAt])
-  @@map("design_configurations")
-}
-
-model ThemePreset {
-  id          String   @id @default(uuid()) @db.Uuid
-  name        String   @unique
-  description String?  @db.Text
-  previewUrl  String?  @db.Text
-  config      Json
-  isSystem    Boolean  @default(false)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
-
-  @@index([isActive])
-  @@map("theme_presets")
-}
-
-model NavigationMenu {
-  id        String       @id @default(uuid()) @db.Uuid
-  name      String
-  location  MenuLocation @default(CUSTOM)
-  isActive  Boolean      @default(true)
-  createdAt DateTime     @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime     @updatedAt @db.Timestamptz(6)
-
-  items MenuItem[]
-
-  @@unique([name, location])
-  @@index([location, isActive])
-  @@map("navigation_menus")
-}
-
-model MenuItem {
-  id        String   @id @default(uuid()) @db.Uuid
-  menuId    String   @db.Uuid
-  parentId  String?  @db.Uuid
-  label     String
-  url       String?  @db.Text
-  target    String   @default("_self")
-  position  Int      @default(0)
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  menu NavigationMenu @relation(fields: [menuId], references: [id], onDelete: Cascade)
-
-  parent   MenuItem?  @relation("MenuItemHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
-  children MenuItem[] @relation("MenuItemHierarchy")
-
-  @@index([menuId, position])
-  @@index([parentId])
-  @@map("menu_items")
-}
-
-model Page {
-  id             String     @id @default(uuid()) @db.Uuid
-  title          String
-  slug           String     @unique
-  description    String?    @db.Text
-  status         PageStatus @default(DRAFT)
-  isHomepage     Boolean    @default(false)
-  publishedAt    DateTime?  @db.Timestamptz(6)
-  createdAt      DateTime   @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime   @updatedAt @db.Timestamptz(6)
-  // SEO
-  seoTitle       String?    @db.VarChar(255)
-  seoDescription String?    @db.VarChar(320)
-  canonicalUrl   String?    @db.VarChar(2048)
-  noIndex        Boolean    @default(false)
-  noFollow       Boolean    @default(false)
-  ogImageUrl     String?    @db.Text
-
-  sections PageSection[]
-
-  @@index([status])
-  @@index([isHomepage])
-  @@map("pages")
-}
-
-model PageSection {
-  id        String          @id @default(uuid()) @db.Uuid
-  pageId    String          @db.Uuid
-  type      PageSectionType
-  name      String?
-  settings  Json
-  position  Int             @default(0)
-  isEnabled Boolean         @default(true)
-  createdAt DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime        @updatedAt @db.Timestamptz(6)
-
-  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
-
-  @@unique([pageId, position])
-  @@index([pageId, isEnabled])
-  @@index([type])
-  @@map("page_sections")
-}
-
-model Redirect {
-  id        String       @id @default(uuid()) @db.Uuid
-  fromPath  String       @unique @db.VarChar(2048)
-  toUrl     String       @db.VarChar(2048)
-  type      RedirectType @default(PERMANENT)
-  isActive  Boolean      @default(true)
-  hitCount  BigInt       @default(0)
-  lastHitAt DateTime?    @db.Timestamptz(6)
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  @@index([isActive])
-  @@index([type])
-  @@map("redirects")
-}
-
-model SitemapConfiguration {
-  id                String    @id @default(uuid()) @db.Uuid
-  key               String    @unique @default("default")
-  isEnabled         Boolean   @default(true)
-  includeArticles   Boolean   @default(true)
-  includeCategories Boolean   @default(true)
-  includeTags       Boolean   @default(true)
-  includeAuthors    Boolean   @default(true)
-  includePages      Boolean   @default(true)
-  changeFrequency   String    @default("weekly")
-  defaultPriority   Float     @default(0.5)
-  lastGeneratedAt   DateTime? @db.Timestamptz(6)
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  @@map("sitemap_configuration")
-}
-
-model RobotsConfiguration {
-  id        String  @id @default(uuid()) @db.Uuid
-  key       String  @unique @default("default")
-  isEnabled Boolean @default(true)
-  content   String  @db.Text
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  @@map("robots_configuration")
-}
-
-model AnalyticsEvent {
-  id        String             @id @default(uuid()) @db.Uuid
-  eventType AnalyticsEventType
-  path      String             @db.VarChar(2048)
-
-  articleId String?  @db.Uuid
-  article   Article? @relation(fields: [articleId], references: [id], onDelete: SetNull)
-
-  device           AnalyticsDeviceCategory @default(UNKNOWN)
-  countryCode      String?                 @db.VarChar(2)
-  referrerCategory String?                 @db.VarChar(50)
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-
-  @@index([eventType, createdAt])
-  @@index([articleId, createdAt])
-  @@index([createdAt])
-  @@map("analytics_events")
-}
-
-model AnalyticsDailySummary {
-  id           String   @id @default(uuid()) @db.Uuid
-  date         DateTime @db.Date
-  metric       String   @db.VarChar(80)
-  dimensionKey String   @default("ALL") @db.VarChar(255)
-  value        BigInt   @default(0)
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-
-  @@unique([date, metric, dimensionKey])
-  @@index([metric, date])
-  @@map("analytics_daily_summaries")
-}
-
-model Notification {
-  id String @id @default(uuid()) @db.Uuid
-
-  userId String @db.Uuid
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  type    NotificationType
-  title   String           @db.VarChar(200)
-  message String           @db.VarChar(1000)
-
-  resourceType String? @db.VarChar(50)
-  resourceId   String? @db.Uuid
-
-  isRead Boolean   @default(false)
-  readAt DateTime? @db.Timestamptz(6)
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-
-  @@index([userId, isRead, createdAt])
-  @@index([createdAt])
-  @@map("notifications")
-}
-
-model AuditLog {
-  id String @id @default(uuid()) @db.Uuid
-
-  actorId String? @db.Uuid
-  actor   User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
-
-  action       AuditAction
-  resourceType String      @db.VarChar(100)
-  resourceId   String?     @db.Uuid
-
-  description String @db.VarChar(1000)
-
-  oldValues Json?
-  newValues Json?
-
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-
-  @@index([actorId, createdAt])
-  @@index([resourceType, resourceId])
-  @@index([action, createdAt])
-  @@index([createdAt])
-  @@map("audit_logs")
-}
+  generator client {
+    provider = "prisma-client-js"
+  }
+
+  datasource db {
+    provider = "postgresql"
+  }
+
+  // ============================================
+  // ENUMS
+  // ============================================
+
+  enum UserStatus {
+    PENDING
+    ACTIVE
+    SUSPENDED
+    DEACTIVATED
+  }
+
+  enum ArticleStatus {
+    DRAFT
+    IN_REVIEW
+    APPROVED
+    SCHEDULED
+    PUBLISHED
+    ARCHIVED
+  }
+
+  enum ArticleAuthorRole {
+    PRIMARY
+    CONTRIBUTOR
+  }
+
+  enum MediaStatus {
+    PENDING
+    PROCESSING
+    READY
+    FAILED
+  }
+
+  enum MediaResourceType {
+    IMAGE
+    VIDEO
+    RAW
+  }
+
+  enum AffiliateLinkStatus {
+    ACTIVE
+    INACTIVE
+    ARCHIVED
+  }
+
+  enum AffiliateClickDevice {
+    DESKTOP
+    MOBILE
+    TABLET
+    UNKNOWN
+  }
+
+  enum PageStatus {
+    DRAFT
+    PUBLISHED
+    ARCHIVED
+  }
+
+  enum PageSectionType {
+    HERO
+    FEATURED_ARTICLES
+    LATEST_ARTICLES
+    CATEGORY_SHOWCASE
+    TRENDING_ARTICLES
+    CONTENT_BANNER
+    AUTHOR_HIGHLIGHTS
+    AFFILIATE_RECOMMENDATIONS
+    CUSTOM_CONTENT
+  }
+
+  enum DesignConfigStatus {
+    DRAFT
+    PUBLISHED
+    ARCHIVED
+  }
+
+  enum MenuLocation {
+    HEADER
+    FOOTER
+    CUSTOM
+  }
+
+  enum RedirectType {
+    PERMANENT
+    TEMPORARY
+  }
+
+  enum AnalyticsEventType {
+    PAGE_VIEW
+    ARTICLE_VIEW
+    SEARCH
+  }
+
+  enum AnalyticsDeviceCategory {
+    DESKTOP
+    MOBILE
+    TABLET
+    UNKNOWN
+  }
+
+  enum NotificationType {
+    ARTICLE_REVIEW_REQUESTED
+    ARTICLE_APPROVED
+    ARTICLE_REJECTED
+    ARTICLE_PUBLISHED
+    SCHEDULED_PUBLISH_FAILED
+    SYSTEM_ALERT
+    SECURITY_ALERT
+  }
+
+  enum AuditAction {
+    CREATE
+    UPDATE
+    DELETE
+    PUBLISH
+    UNPUBLISH
+    ARCHIVE
+    RESTORE
+    LOGIN
+    LOGOUT
+    ROLE_CHANGE
+    PERMISSION_CHANGE
+    SETTINGS_CHANGE
+  }
+
+  // ============================================
+  // USER
+  // ============================================
+
+  model User {
+    id           String @id @default(uuid()) @db.Uuid
+    name         String @db.VarChar(120)
+    email        String @unique @db.VarChar(255)
+    passwordHash String @db.VarChar(255)
+
+    status          UserStatus @default(PENDING)
+    emailVerifiedAt DateTime?  @db.Timestamptz(6)
+    lastLoginAt     DateTime?  @db.Timestamptz(6)
+
+    // SEO - Author profile
+    seoTitle       String? @db.VarChar(255)
+    seoDescription String? @db.VarChar(320)
+    canonicalUrl   String? @db.VarChar(2048)
+    noIndex        Boolean @default(false)
+    noFollow       Boolean @default(false)
+    ogImageUrl     String? @db.Text
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    roles         UserRole[]
+    sessions      Session[]
+    notifications Notification[]
+    auditLogs     AuditLog[]
+
+    createdArticles   Article[]    @relation("ArticleCreator")
+    updatedArticles   Article[]    @relation("ArticleUpdater")
+    reviewedArticles  Article[]    @relation("ArticleReviewer")
+    publishedArticles Article[]    @relation("ArticlePublisher")
+    uploadedMedia     MediaAsset[] @relation("MediaUploader")
+
+    articleAuthors   ArticleAuthor[]
+    articleRevisions ArticleRevision[] @relation("RevisionCreator")
+
+    @@index([status])
+    @@index([createdAt])
+    @@map("users")
+  }
+
+  // ============================================
+  // ROLE
+  // ============================================
+
+  model Role {
+    id          String  @id @default(uuid()) @db.Uuid
+    name        String  @unique @db.VarChar(100)
+    slug        String  @unique @db.VarChar(100)
+    description String? @db.VarChar(500)
+    isSystem    Boolean @default(false)
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    users       UserRole[]
+    permissions RolePermission[]
+
+    @@map("roles")
+  }
+
+  // ============================================
+  // PERMISSION
+  // ============================================
+
+  model Permission {
+    id          String  @id @default(uuid()) @db.Uuid
+    key         String  @unique @db.VarChar(150)
+    name        String  @db.VarChar(120)
+    description String? @db.VarChar(500)
+    group       String  @db.VarChar(100)
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+    roles RolePermission[]
+
+    @@index([group])
+    @@map("permissions")
+  }
+
+  // ============================================
+  // USER ROLE - JUNCTION TABLE
+  // ============================================
+
+  model UserRole {
+    userId     String   @db.Uuid
+    roleId     String   @db.Uuid
+    assignedAt DateTime @default(now()) @db.Timestamptz(6)
+
+    user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+    role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+    @@id([userId, roleId])
+    @@index([roleId])
+    @@map("user_roles")
+  }
+
+  // ============================================
+  // ROLE PERMISSION - JUNCTION TABLE
+  // ============================================
+
+  model RolePermission {
+    roleId       String   @db.Uuid
+    permissionId String   @db.Uuid
+    assignedAt   DateTime @default(now()) @db.Timestamptz(6)
+
+    role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+    permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+    @@id([roleId, permissionId])
+    @@index([permissionId])
+    @@map("role_permissions")
+  }
+
+  // ============================================
+  // SESSION
+  // ============================================
+
+  model Session {
+    id        String @id @default(uuid()) @db.Uuid
+    userId    String @db.Uuid
+    tokenHash String @unique @db.VarChar(255)
+
+    userAgent  String?   @db.VarChar(500)
+    expiresAt  DateTime  @db.Timestamptz(6)
+    lastSeenAt DateTime? @db.Timestamptz(6)
+    revokedAt  DateTime? @db.Timestamptz(6)
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@index([userId, expiresAt])
+    @@index([expiresAt])
+    @@index([revokedAt])
+    @@map("sessions")
+  }
+
+  model Article {
+    id String @id @default(uuid()) @db.Uuid
+
+    title   String  @db.VarChar(255)
+    slug    String  @unique @db.VarChar(300)
+    excerpt String? @db.VarChar(500)
+
+    // Tiptap document: canonical content
+    content     Json    @db.JsonB
+    contentHtml String? @db.Text
+
+    status ArticleStatus @default(DRAFT)
+
+    scheduledAt DateTime? @db.Timestamptz(6)
+    publishedAt DateTime? @db.Timestamptz(6)
+    archivedAt  DateTime? @db.Timestamptz(6)
+
+    createdById   String    @db.Uuid
+    updatedById   String?   @db.Uuid
+    reviewedById  String?   @db.Uuid
+    reviewedAt    DateTime? @db.Timestamptz(6)
+    publishedById String?   @db.Uuid
+
+    // SEO
+    seoTitle           String? @db.VarChar(255)
+    seoDescription     String? @db.VarChar(320)
+    canonicalUrl       String? @db.VarChar(2048)
+    noIndex            Boolean @default(false)
+    noFollow           Boolean @default(false)
+    ogTitle            String? @db.VarChar(255)
+    ogDescription      String? @db.VarChar(320)
+    ogImageUrl         String? @db.Text
+    twitterTitle       String? @db.VarChar(255)
+    twitterDescription String? @db.VarChar(320)
+    twitterImageUrl    String? @db.Text
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    featuredImageId String? @db.Uuid
+
+    featuredImage MediaAsset? @relation("ArticleFeaturedImage", fields: [featuredImageId], references: [id], onDelete: SetNull)
+
+    // User relationships
+    createdBy   User  @relation("ArticleCreator", fields: [createdById], references: [id], onDelete: Restrict)
+    updatedBy   User? @relation("ArticleUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+    reviewedBy  User? @relation("ArticleReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+    publishedBy User? @relation("ArticlePublisher", fields: [publishedById], references: [id], onDelete: SetNull)
+
+    // Related records
+    authors         ArticleAuthor[]
+    revisions       ArticleRevision[]
+    categories      ArticleCategory[]
+    tags            ArticleTag[]
+    affiliateLinks  ArticleAffiliateLink[]
+    analyticsEvents AnalyticsEvent[]
+
+    searchVector Unsupported("tsvector")?
+
+    @@index([status, publishedAt])
+    @@index([scheduledAt])
+    @@index([createdById])
+    @@index([createdAt])
+    @@index([searchVector(ops: raw("tsvector_ops"))], type: Gin, map: "articles_search_vector_idx")
+    @@map("articles")
+  }
+
+  model ArticleAuthor {
+    id        String            @id @default(uuid()) @db.Uuid
+    articleId String            @db.Uuid
+    userId    String            @db.Uuid
+    role      ArticleAuthorRole
+    position  Int               @default(0)
+
+    assignedAt DateTime @default(now()) @db.Timestamptz(6)
+
+    article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+    user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@unique([articleId, userId])
+    @@index([userId])
+    @@index([articleId, role])
+    @@map("article_authors")
+  }
+
+  model ArticleRevision {
+    id        String @id @default(uuid()) @db.Uuid
+    articleId String @db.Uuid
+    version   Int
+
+    title   String  @db.VarChar(255)
+    slug    String  @db.VarChar(300)
+    excerpt String? @db.VarChar(500)
+
+    content     Json    @db.JsonB
+    contentHtml String? @db.Text
+
+    changeSummary String? @db.VarChar(500)
+
+    createdById String   @db.Uuid
+    createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+    article   Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+    createdBy User    @relation("RevisionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+    @@unique([articleId, version])
+    @@index([createdById])
+    @@index([articleId, createdAt])
+    @@map("article_revisions")
+  }
+
+  model Category {
+    id             String  @id @default(uuid()) @db.Uuid
+    name           String  @db.VarChar(120)
+    slug           String  @unique @db.VarChar(150)
+    description    String? @db.VarChar(500)
+    seoTitle       String? @db.VarChar(255)
+    seoDescription String? @db.VarChar(320)
+    canonicalUrl   String? @db.VarChar(2048)
+    noIndex        Boolean @default(false)
+    noFollow       Boolean @default(false)
+    ogImageUrl     String? @db.Text
+
+    parentId String? @db.Uuid
+
+    isActive Boolean @default(true)
+    position Int     @default(0)
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+    children Category[] @relation("CategoryHierarchy")
+
+    articles ArticleCategory[]
+
+    @@index([parentId])
+    @@index([isActive, position])
+    @@map("categories")
+  }
+
+  model ArticleCategory {
+    articleId  String  @db.Uuid
+    categoryId String  @db.Uuid
+    isPrimary  Boolean @default(false)
+
+    assignedAt DateTime @default(now()) @db.Timestamptz(6)
+
+    article  Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+    category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+    @@id([articleId, categoryId])
+    @@index([categoryId])
+    @@index([articleId, isPrimary])
+    @@map("article_categories")
+  }
+
+  model Tag {
+    id          String  @id @default(uuid()) @db.Uuid
+    name        String  @unique @db.VarChar(100)
+    slug        String  @unique @db.VarChar(120)
+    description String? @db.VarChar(300)
+
+    // SEO
+    seoTitle       String? @db.VarChar(255)
+    seoDescription String? @db.VarChar(320)
+    canonicalUrl   String? @db.VarChar(2048)
+    noIndex        Boolean @default(false)
+    noFollow       Boolean @default(false)
+    ogImageUrl     String? @db.Text
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    articles ArticleTag[]
+
+    @@map("tags")
+  }
+
+  model ArticleTag {
+    articleId String @db.Uuid
+    tagId     String @db.Uuid
+
+    assignedAt DateTime @default(now()) @db.Timestamptz(6)
+
+    article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+    tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+    @@id([articleId, tagId])
+    @@index([tagId])
+    @@map("article_tags")
+  }
+
+  model MediaAsset {
+    id String @id @default(uuid()) @db.Uuid
+
+    // Storage provider information
+    provider        String  @default("cloudinary") @db.VarChar(50)
+    publicId        String  @db.VarChar(500)
+    providerAssetId String? @db.VarChar(255)
+
+    // Original file information
+    originalFilename String            @db.VarChar(255)
+    displayName      String?           @db.VarChar(255)
+    mimeType         String            @db.VarChar(150)
+    format           String            @db.VarChar(50)
+    resourceType     MediaResourceType @default(IMAGE)
+
+    // Storage URL
+    secureUrl String @db.Text
+
+    // File dimensions and size
+    width    Int?
+    height   Int?
+    fileSize BigInt
+
+    // Media library information
+    altText     String? @db.VarChar(500)
+    caption     String? @db.VarChar(500)
+    description String? @db.Text
+
+    // Optional technical metadata
+    checksum String? @db.VarChar(128)
+    metadata Json?   @db.JsonB
+
+    status MediaStatus @default(PENDING)
+
+    // Ownership
+    uploadedById String @db.Uuid
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    uploadedBy User @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+    variants         MediaVariant[]
+    featuredArticles Article[]      @relation("ArticleFeaturedImage")
+
+    @@unique([provider, publicId])
+    @@index([uploadedById])
+    @@index([status, createdAt])
+    @@index([resourceType])
+    @@index([mimeType])
+    @@map("media_assets")
+  }
+
+  model MediaVariant {
+    id      String @id @default(uuid()) @db.Uuid
+    mediaId String @db.Uuid
+
+    variantKey String @db.VarChar(100)
+
+    publicId  String @db.VarChar(500)
+    secureUrl String @db.Text
+
+    format   String @db.VarChar(50)
+    width    Int?
+    height   Int?
+    fileSize BigInt
+
+    // Cloudinary transformation details
+    transformation Json? @db.JsonB
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+    media MediaAsset @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+    @@unique([mediaId, variantKey])
+    @@map("media_variants")
+  }
+
+  model AffiliateLink {
+    id             String              @id @default(uuid()) @db.Uuid
+    productName    String
+    merchantName   String
+    destinationUrl String              @db.Text
+    affiliateUrl   String              @db.Text
+    productPrice   Decimal?            @db.Decimal(12, 2)
+    currency       String?             @db.VarChar(3)
+    status         AffiliateLinkStatus @default(ACTIVE)
+    description    String?             @db.Text
+    metadata       Json?
+    createdAt      DateTime            @default(now()) @db.Timestamptz(6)
+    updatedAt      DateTime            @updatedAt @db.Timestamptz(6)
+
+    articleLinks ArticleAffiliateLink[]
+
+    @@index([productName])
+    @@index([merchantName])
+    @@index([status])
+    @@map("affiliate_links")
+  }
+
+  model ArticleAffiliateLink {
+    id              String   @id @default(uuid()) @db.Uuid
+    articleId       String   @db.Uuid
+    affiliateLinkId String   @db.Uuid
+    buttonLabel     String   @default("Check Price")
+    placement       String   @default("CONTENT")
+    position        Int      @default(0)
+    createdAt       DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt       DateTime @updatedAt @db.Timestamptz(6)
+
+    article       Article          @relation(fields: [articleId], references: [id], onDelete: Cascade)
+    affiliateLink AffiliateLink    @relation(fields: [affiliateLinkId], references: [id], onDelete: Restrict)
+    clicks        AffiliateClick[]
+
+    @@unique([articleId, affiliateLinkId, placement, position])
+    @@index([articleId, position])
+    @@index([affiliateLinkId])
+    @@map("article_affiliate_links")
+  }
+
+  model AffiliateClick {
+    id                     String               @id @default(uuid()) @db.Uuid
+    articleAffiliateLinkId String               @db.Uuid
+    device                 AffiliateClickDevice @default(UNKNOWN)
+    browser                String?              @db.VarChar(100)
+    countryCode            String?              @db.VarChar(2)
+    referrerCategory       String?              @db.VarChar(50)
+    clickedAt              DateTime             @default(now()) @db.Timestamptz(6)
+
+    articleAffiliateLink ArticleAffiliateLink @relation(fields: [articleAffiliateLinkId], references: [id], onDelete: Restrict)
+
+    @@index([articleAffiliateLinkId, clickedAt])
+    @@index([clickedAt])
+    @@index([countryCode, clickedAt])
+    @@map("affiliate_clicks")
+  }
+
+  model SiteSetting {
+    id        String   @id @default(uuid()) @db.Uuid
+    key       String   @unique @db.VarChar(150)
+    value     Json
+    group     String   @default("GENERAL") @db.VarChar(100)
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    @@index([group])
+    @@map("site_settings")
+  }
+
+  model DesignConfiguration {
+    id          String             @id @default(uuid()) @db.Uuid
+    name        String             @default("Default Design")
+    config      Json
+    status      DesignConfigStatus @default(DRAFT)
+    version     Int                @default(1)
+    publishedAt DateTime?          @db.Timestamptz(6)
+    createdAt   DateTime           @default(now()) @db.Timestamptz(6)
+    updatedAt   DateTime           @updatedAt @db.Timestamptz(6)
+
+    @@index([status])
+    @@index([createdAt])
+    @@map("design_configurations")
+  }
+
+  model ThemePreset {
+    id          String   @id @default(uuid()) @db.Uuid
+    name        String   @unique
+    description String?  @db.Text
+    previewUrl  String?  @db.Text
+    config      Json
+    isSystem    Boolean  @default(false)
+    isActive    Boolean  @default(true)
+    createdAt   DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+
+    @@index([isActive])
+    @@map("theme_presets")
+  }
+
+  model NavigationMenu {
+    id        String       @id @default(uuid()) @db.Uuid
+    name      String
+    location  MenuLocation @default(CUSTOM)
+    isActive  Boolean      @default(true)
+    createdAt DateTime     @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime     @updatedAt @db.Timestamptz(6)
+
+    items MenuItem[]
+
+    @@unique([name, location])
+    @@index([location, isActive])
+    @@map("navigation_menus")
+  }
+
+  model MenuItem {
+    id        String   @id @default(uuid()) @db.Uuid
+    menuId    String   @db.Uuid
+    parentId  String?  @db.Uuid
+    label     String
+    url       String?  @db.Text
+    target    String   @default("_self")
+    position  Int      @default(0)
+    isActive  Boolean  @default(true)
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    menu NavigationMenu @relation(fields: [menuId], references: [id], onDelete: Cascade)
+
+    parent   MenuItem?  @relation("MenuItemHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+    children MenuItem[] @relation("MenuItemHierarchy")
+
+    @@index([menuId, position])
+    @@index([parentId])
+    @@map("menu_items")
+  }
+
+  model Page {
+    id             String     @id @default(uuid()) @db.Uuid
+    title          String
+    slug           String     @unique
+    description    String?    @db.Text
+    status         PageStatus @default(DRAFT)
+    isHomepage     Boolean    @default(false)
+    publishedAt    DateTime?  @db.Timestamptz(6)
+    createdAt      DateTime   @default(now()) @db.Timestamptz(6)
+    updatedAt      DateTime   @updatedAt @db.Timestamptz(6)
+    // SEO
+    seoTitle       String?    @db.VarChar(255)
+    seoDescription String?    @db.VarChar(320)
+    canonicalUrl   String?    @db.VarChar(2048)
+    noIndex        Boolean    @default(false)
+    noFollow       Boolean    @default(false)
+    ogImageUrl     String?    @db.Text
+
+    sections PageSection[]
+
+    @@index([status])
+    @@index([isHomepage])
+    @@map("pages")
+  }
+
+  model PageSection {
+    id        String          @id @default(uuid()) @db.Uuid
+    pageId    String          @db.Uuid
+    type      PageSectionType
+    name      String?
+    settings  Json
+    position  Int             @default(0)
+    isEnabled Boolean         @default(true)
+    createdAt DateTime        @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime        @updatedAt @db.Timestamptz(6)
+
+    page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+    @@unique([pageId, position])
+    @@index([pageId, isEnabled])
+    @@index([type])
+    @@map("page_sections")
+  }
+
+  model Redirect {
+    id        String       @id @default(uuid()) @db.Uuid
+    fromPath  String       @unique @db.VarChar(2048)
+    toUrl     String       @db.VarChar(2048)
+    type      RedirectType @default(PERMANENT)
+    isActive  Boolean      @default(true)
+    hitCount  BigInt       @default(0)
+    lastHitAt DateTime?    @db.Timestamptz(6)
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    @@index([isActive])
+    @@index([type])
+    @@map("redirects")
+  }
+
+  model SitemapConfiguration {
+    id                String    @id @default(uuid()) @db.Uuid
+    key               String    @unique @default("default")
+    isEnabled         Boolean   @default(true)
+    includeArticles   Boolean   @default(true)
+    includeCategories Boolean   @default(true)
+    includeTags       Boolean   @default(true)
+    includeAuthors    Boolean   @default(true)
+    includePages      Boolean   @default(true)
+    changeFrequency   String    @default("weekly")
+    defaultPriority   Float     @default(0.5)
+    lastGeneratedAt   DateTime? @db.Timestamptz(6)
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    @@map("sitemap_configuration")
+  }
+
+  model RobotsConfiguration {
+    id        String  @id @default(uuid()) @db.Uuid
+    key       String  @unique @default("default")
+    isEnabled Boolean @default(true)
+    content   String  @db.Text
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    @@map("robots_configuration")
+  }
+
+  model AnalyticsEvent {
+    id        String             @id @default(uuid()) @db.Uuid
+    eventType AnalyticsEventType
+    path      String             @db.VarChar(2048)
+
+    articleId String?  @db.Uuid
+    article   Article? @relation(fields: [articleId], references: [id], onDelete: SetNull)
+
+    device           AnalyticsDeviceCategory @default(UNKNOWN)
+    countryCode      String?                 @db.VarChar(2)
+    referrerCategory String?                 @db.VarChar(50)
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+    @@index([eventType, createdAt])
+    @@index([articleId, createdAt])
+    @@index([createdAt])
+    @@map("analytics_events")
+  }
+
+  model AnalyticsDailySummary {
+    id           String   @id @default(uuid()) @db.Uuid
+    date         DateTime @db.Date
+    metric       String   @db.VarChar(80)
+    dimensionKey String   @default("ALL") @db.VarChar(255)
+    value        BigInt   @default(0)
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    @@unique([date, metric, dimensionKey])
+    @@index([metric, date])
+    @@map("analytics_daily_summaries")
+  }
+
+  model Notification {
+    id String @id @default(uuid()) @db.Uuid
+
+    userId String @db.Uuid
+    user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    type    NotificationType
+    title   String           @db.VarChar(200)
+    message String           @db.VarChar(1000)
+
+    resourceType String? @db.VarChar(50)
+    resourceId   String? @db.Uuid
+
+    isRead Boolean   @default(false)
+    readAt DateTime? @db.Timestamptz(6)
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+    @@index([userId, isRead, createdAt])
+    @@index([createdAt])
+    @@map("notifications")
+  }
+
+  model AuditLog {
+    id String @id @default(uuid()) @db.Uuid
+
+    actorId String? @db.Uuid
+    actor   User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+    action       AuditAction
+    resourceType String      @db.VarChar(100)
+    resourceId   String?     @db.Uuid
+
+    description String @db.VarChar(1000)
+
+    oldValues Json?
+    newValues Json?
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+    @@index([actorId, createdAt])
+    @@index([resourceType, resourceId])
+    @@index([action, createdAt])
+    @@index([createdAt])
+    @@map("audit_logs")
+  }

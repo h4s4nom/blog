@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { loginUser, logoutUser, getAuthenticatedUser } from "./auth.service.js";
+import { getUserPermissions } from "./authorization.service.js";
 
 const SESSION_COOKIE_NAME = "bp_session";
 
@@ -102,7 +103,12 @@ export const logoutController = async (
       await logoutUser(token);
     }
 
-    res.clearCookie(SESSION_COOKIE_NAME, COOKIE_OPTIONS);
+    res.clearCookie("bp_session", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+    });
 
     res.status(200).json({
       success: true,
@@ -113,6 +119,7 @@ export const logoutController = async (
   }
 };
 
+// GET /api/v1/auth/me
 // GET /api/v1/auth/me
 export const meController = async (
   req: Request,
@@ -142,11 +149,51 @@ export const meController = async (
       return;
     }
 
+    const permissions = await getUserPermissions(user.id);
+
     res.status(200).json({
       success: true,
-      data: { user },
+      data: {
+        user: {
+          ...user,
+          roles: user.roles.map((item) => item.role),
+          permissions,
+        },
+      },
     });
   } catch (error) {
     next(error);
   }
 };
+
+// GET /api/v1/auth/permissions
+export const permissionsController = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const user = res.locals.user;
+
+    if (!user) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+      return;
+    }
+
+    const permissions = await getUserPermissions(user.id);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        permissions,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+

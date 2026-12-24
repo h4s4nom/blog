@@ -30,6 +30,7 @@ export const createSession = (data: {
 };
 
 // Find a session by token hash
+// Find a session by token hash
 export const findSessionByTokenHash = (tokenHash: string) => {
   return prisma.session.findUnique({
     where: { tokenHash },
@@ -41,6 +42,19 @@ export const findSessionByTokenHash = (tokenHash: string) => {
           email: true,
           status: true,
           createdAt: true,
+
+          // Include assigned roles
+          roles: {
+            select: {
+              role: {
+                select: {
+                  id: true,
+                  name: true,
+                  slug: true,
+                },
+              },
+            },
+          },
         },
       },
     },
