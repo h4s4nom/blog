@@ -34,13 +34,13 @@ export const csrfProtection = (
       requestOrigin = new URL(origin).origin;
     } else if (referer) {
       requestOrigin = new URL(referer).origin;
-    }
+    }    
   } catch {
     requestOrigin = null;
   }
 
   if (!requestOrigin || !allowedOriginSet.has(requestOrigin)) {
-   
+     
     res.status(403).json({
       success: false,
       message: "Request origin is not allowed",

@@ -5,6 +5,9 @@ import userRoutes from "./modules/users/user.routes.js";
 import authRoutes from "./modules/auth/auth.routes.js";
 import { prisma } from "./config/database.js";
 import { csrfProtection } from "./middlewares/csrf.middleware.js";
+import { errorMiddleware } from "./middlewares/error.middleware.js";
+import roleRoutes from "./modules/roles/role.routes.js";
+import permissionRoutes from "./modules/permissions/permission.routes.js";
 
 
 
@@ -29,6 +32,8 @@ app.use(csrfProtection);
 
 app.use("/api/v1/users", userRoutes);
 app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/roles", roleRoutes);
+app.use("/api/v1/permissions", permissionRoutes);
 
 // API health check
 app.get("/api/v1/health", (_req, res) => {
@@ -62,6 +67,7 @@ app.get("/api/v1/health/db", async (_req, res) => {
 });
 
 
+app.use(errorMiddleware);
 
 app.listen(PORT, () => {
   console.log(`API running at http://localhost:${PORT}`);

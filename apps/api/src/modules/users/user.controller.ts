@@ -1,18 +1,60 @@
 import type { Request, Response, NextFunction } from "express";
-import { getAllUsers, getUserById } from "./user.service.js";
+import {
+  getAllUsers,
+  getUserById,
+  createUser,
+  updateUser,
+  deleteUser,
+} from "./user.service.js";
+import { AppError } from "../../utils/app-error.js";
 
 // GET /api/v1/users
 export const getUsersController = async (
-  _req: Request,
+  req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
-    const users = await getAllUsers();
+    const page = Number(req.query.page ?? 1);
+    const limit = Number(req.query.limit ?? 10);
+    const search = String(req.query.search ?? "").trim();
+    const status = req.query.status
+      ? String(req.query.status).toUpperCase()
+      : undefined;
+
+    // Validate pagination
+    if (
+      !Number.isInteger(page) ||
+      !Number.isInteger(limit) ||
+      page < 1 ||
+      limit < 1 ||
+      limit > 100
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "Invalid pagination parameters. Page must be at least 1 and limit must be between 1 and 100.",
+      });
+      return;
+    }
+
+    // Validate user status
+    const validStatuses = ["PENDING", "ACTIVE", "SUSPENDED", "DEACTIVATED"];
+
+    if (status && !validStatuses.includes(status)) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid user status.",
+      });
+      return;
+    }
+
+    const result = await getAllUsers(page, limit, search, status);
 
     res.status(200).json({
       success: true,
-      data: users,
+      data: result.users,
+      pagination: result.pagination,
     });
   } catch (error) {
     next(error);
@@ -48,6 +90,80 @@ export const getUserByIdController = async (
 
     res.status(200).json({
       success: true,
+      data: user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// POST /api/v1/users
+export const createUserController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const user = await createUser(req.body);
+
+    res.status(201).json({
+      success: true,
+      message: "User created successfully",
+      data: user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Update user
+export const updateUserController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const id = req.params.id;
+
+    if (typeof id !== "string") {
+      throw new AppError("Invalid user ID", 400);
+    }
+
+    const user = await updateUser(id, req.body);
+
+    res.status(200).json({
+      success: true,
+      message: "User updated successfully",
+      data: user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+// Delete user (Soft Delete)
+export const deleteUserController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const id = req.params.id;
+
+    if (typeof id !== "string") {
+      throw new AppError("Invalid user ID", 400);
+    }
+
+    const requester = res.locals.user;
+
+    if (!requester) {
+      throw new AppError("Authentication required", 401);
+    }
+
+    const user = await deleteUser(id, requester.id);
+
+    res.status(200).json({
+      success: true,
+      message: "User deactivated successfully",
       data: user,
     });
   } catch (error) {
