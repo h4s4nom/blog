@@ -111,6 +111,11 @@ export const env = {
   isProduction,
   port: parsePort(process.env.API_PORT),
   databaseUrl,
+  cloudinary: {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME?.trim(),
+    apiKey: process.env.CLOUDINARY_API_KEY?.trim(),
+    apiSecret: process.env.CLOUDINARY_API_SECRET?.trim(),
+  },
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   allowedOrigins: parseAllowedOrigins(isProduction),
 } as const;

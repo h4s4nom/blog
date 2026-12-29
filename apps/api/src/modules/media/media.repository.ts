@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { isDeepStrictEqual } from "node:util";
 import { prisma } from "../../config/database.js";
 import type { MediaQueryInput, UpdateMediaInput } from "./media.types.js";
 
@@ -87,6 +88,84 @@ export const findMediaById = (id: string) => {
     where: { id },
     select: mediaDetailSelect,
   });
+};
+
+// Uses the shared primary Prisma client for post-commit reconciliation.
+export const findMediaByProviderKey = (provider: string, publicId: string) => {
+  return prisma.mediaAsset.findUnique({
+    where: { provider_publicId: { provider, publicId } },
+    select: mediaDetailSelect,
+  });
+};
+
+export type CreateReadyMediaAssetInput = {
+  provider: string;
+  publicId: string;
+  providerAssetId: string;
+  originalFilename: string;
+  mimeType: string;
+  format: string;
+  secureUrl: string;
+  width: number;
+  height: number;
+  fileSize: bigint;
+  uploadedById: string;
+};
+
+export const createReadyMediaAsset = (input: CreateReadyMediaAssetInput) => {
+  return prisma.$transaction((tx) =>
+    tx.mediaAsset.create({
+      data: {
+        ...input,
+        resourceType: "IMAGE",
+        status: "READY",
+      },
+      select: mediaDetailSelect,
+    }),
+  );
+};
+
+export type CreateMediaVariantInput = {
+  variantKey: string;
+  publicId: string;
+  secureUrl: string;
+  format: string;
+  width: number;
+  height: number;
+  /** Bytes reported by the provider for the stored asset. */
+  fileSize: bigint;
+  transformation: Prisma.InputJsonValue;
+};
+
+type MediaVariantRecord = Prisma.MediaVariantGetPayload<Record<string, never>>;
+
+const matchesVariant = (record: MediaVariantRecord, input: CreateMediaVariantInput) =>
+  record.publicId === input.publicId && record.secureUrl === input.secureUrl &&
+  record.format === input.format && record.width === input.width &&
+  record.height === input.height && record.fileSize === input.fileSize &&
+  isDeepStrictEqual(record.transformation, input.transformation);
+
+// Each key is independent. A concurrent insert may win the unique constraint.
+export const reconcileMediaVariant = async (mediaId: string, input: CreateMediaVariantInput) => {
+  const where = { mediaId_variantKey: { mediaId, variantKey: input.variantKey } };
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.mediaVariant.findUnique({ where });
+      if (existing) return matchesVariant(existing, input) ? "persisted" : "conflict";
+      await tx.mediaVariant.create({ data: { ...input, mediaId } });
+      return "persisted";
+    });
+  } catch {
+    // Read from the primary after the transaction has ended. A missing row
+    // cannot establish that the transaction rolled back.
+    try {
+      const existing = await prisma.mediaVariant.findUnique({ where });
+      if (existing) return matchesVariant(existing, input) ? "persisted" : "conflict";
+    } catch {
+      // The outcome remains unknown.
+    }
+    return "persistence_unknown";
+  }
 };
 
 export const updateMediaMetadata = (id: string, input: UpdateMediaInput) => {

@@ -8,7 +8,7 @@ import type { MediaQueryInput, UpdateMediaInput } from "./media.types.js";
 
 type MediaDetailRecord = NonNullable<Awaited<ReturnType<typeof findMediaById>>>;
 
-const toMediaDetail = ({ _count, ...media }: MediaDetailRecord) => ({
+export const toMediaDetail = ({ _count, ...media }: MediaDetailRecord) => ({
   ...media,
   // These counts exclude images embedded in Tiptap article content.
   referenceCounts: {

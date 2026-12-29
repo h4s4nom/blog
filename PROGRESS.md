@@ -1,12 +1,14 @@
+
 # Project Progress and Handoff
 
-Last handoff update: 2026-12-28
+Last handoff update: 2026-12-29
 
 > This is a human-maintained handoff snapshot, not a live tracker. The coding agent must inspect the repository and update this file after each milestone. Do not infer completion from the existence of a file alone.
 
 ## Phase 0 — API Stabilization & Critical Security Fixes
 
 ### Batch 1 — RBAC & Permission Security (implemented)
+
 Status: **implemented** (TypeScript check passed; API/runtime tests deferred)
 
 Changes completed:
@@ -42,6 +44,7 @@ Remaining Phase 0 batches (before Article Management):
 - None — Phase 0 Batches 1 and 2 are implemented (awaiting deferred runtime/API testing phase).
 
 ### Batch 2 — API Core Reliability & Validation (implemented)
+
 Status: **implemented** (TypeScript check passed; API/runtime tests deferred)
 
 Changes completed:
@@ -88,6 +91,7 @@ Tests deferred (not run):
 ## Batch 3 — Content Management APIs
 
 ### Batch 3C — Categories & Tags API (implemented)
+
 Status: **implemented** (TypeScript check passed; API/runtime tests deferred)
 
 Changes completed:
@@ -134,6 +138,7 @@ Next batches:
 - [x] Batch 3B: Article Workflow and Revision Management (implemented below).
 
 ### Batch 3A — Core Article Management API (accepted)
+
 Status: **implemented & accepted** (TypeScript check passed; API/runtime tests deferred)
 
 Final validation fixes applied before acceptance:
@@ -174,6 +179,7 @@ Tests deferred (not run):
 - Safe archive (`DELETE /articles/:id`) and duplicate archive rejection (`400`).
 
 ### Batch 3B — Article Workflow & Revision Management (accepted)
+
 Status: **implemented & accepted** (TypeScript check passed; read-only review passed; API/runtime tests deferred)
 
 Changes completed:
@@ -210,8 +216,9 @@ Tests deferred (not run):
 - Revision restore (`DRAFT`-only enforcement, `expectedUpdatedAt` `409`, slug conflict `409`, `contentHtml = null`, relations/SEO preserved, new version appended).
 - `DELETE /:id` Option A with `article.publish`-only user.
 
-## Batch 4 — Author Profiles API (implemented; migration & permission SQL pending approval)
-Status: **implemented** (`prisma validate`, `prisma generate`, and `tsc --noEmit` passed; migration **NOT applied**; seed **NOT run**; API/runtime tests deferred)
+## Batch 4 — Author Profiles API
+
+Status: **implemented** (`prisma validate`, `prisma generate`, and `tsc --noEmit` passed; migration NOT applied; seed NOT run; API/runtime tests deferred)
 
 Changes completed:
 - [x] Added `AuthorProfile` 1:1 model to `prisma/schema.prisma` (`userId` unique with `onDelete: Restrict`, `avatarImageId` with `onDelete: SetNull`, no duplicated SEO fields; inverse relations on `User` and `MediaAsset`).
@@ -260,7 +267,9 @@ Tests deferred (not run):
 - Public author list/detail/articles hiding `isActive = false` or non-`ACTIVE` users (`404`), while published articles stay accessible.
 - Article bylines preferring `displayName`, falling back to `User.name`, and returning `slug: null` for deactivated/inactive authors.
 
-## Batch 5A — Media Library API (implemented, awaiting acceptance)
+## Batch 5A — Media Library API
+
+Status: **implemented; awaiting official acceptance** (TypeScript check passed; functional source review completed; API/database tests deferred)
 
 - [x] Implemented `GET /api/v1/media` with search, resource type and status filters, sorting, and pagination.
 - [x] Implemented `GET /api/v1/media/:id` with variants and separate article featured-image and author avatar reference counts. Counts exclude embedded Tiptap images.
@@ -268,13 +277,174 @@ Tests deferred (not run):
 - [x] Registered the media router under `/api/v1/media`.
 - [x] Media routes use the existing authentication and `media.manage` middleware pattern.
 
-Verification: API TypeScript check previously reported passed. Functional source review completed. API and database tests remain deferred.
+Verification:
+- API TypeScript check previously reported passed.
+- Functional source review completed.
+- API and database tests remain deferred.
 
-Uploads, deletion, Cloudinary integration, and folders remain unimplemented. Batch 5A has not been officially accepted.
+Remaining Batch 5A scope:
+- [ ] Official owner acceptance.
+- [ ] Media deletion and safe reference handling.
+- [ ] Media folders, if retained in the final product scope.
+- [ ] Runtime/API/database verification.
+
+## Batch 5B — Media Upload, Processing & Variant Persistence
+
+**Status: Implemented; static integration review passed. Runtime verification deferred.**
+
+### Batch 5B.1A — Cloudinary Provider Foundation
+
+- [x] Added provider contracts and a Cloudinary adapter for buffer uploads.
+- [x] Added optional Cloudinary environment configuration and placeholder entries in `.env.example`.
+- [x] Added the Cloudinary SDK to the API workspace.
+- [x] Implemented original and variant upload support with deterministic public IDs and overwrite protection.
+- [x] Added provider identity and upload result metadata validation.
+- [x] Added secure URL validation for Cloudinary resources.
+- [x] Added bounded stored-content download and exact byte comparison for asset verification.
+- [x] Added explicit error types for uncertain uploads and content conflicts.
+- [x] Removed unused provider cleanup implementation. Automatic Cloudinary deletion is not part of the current recovery workflow.
+- [x] API TypeScript check passed. No live Cloudinary requests were made.
+
+### Batch 5B.1B — Sharp Image Processing
+
+- [x] Installed Sharp and confirmed the installed version (`0.35.6`).
+- [x] Added image metadata inspection and full image decoding.
+- [x] Allowed JPEG, PNG, and WebP only.
+- [x] Enforced a 10 MiB input limit, 8192px maximum dimensions, and 40-megapixel limit.
+- [x] Rejected animated images.
+- [x] Added image variant generation for thumbnail, card, and content formats.
+- [x] Applied EXIF orientation, WebP quality 82, metadata stripping, and no-enlargement behavior.
+- [x] Preserved transparency where supported by the processing pipeline.
+- [x] API TypeScript check passed. Runtime image-processing tests remain deferred.
+
+### Batch 5B.2 — Multipart Upload Middleware
+
+- [x] Added Multer memory-storage middleware.
+- [x] Enforced one file per request, a 10 MiB file-size limit, and no additional multipart fields.
+- [x] Restricted accepted MIME types to JPEG, PNG, and WebP.
+- [x] Integrated Sharp image validation before upload orchestration.
+- [x] Stored validated upload information in `res.locals.mediaUploadData`.
+- [x] API TypeScript check passed. Multipart runtime tests remain deferred.
+
+### Batch 5B.3 — Original Media Upload & Persistence
+
+- [x] Implemented original-image upload orchestration.
+- [x] Persisted validated original provider metadata as a READY MediaAsset.
+- [x] Kept provider calls outside Prisma transactions.
+- [x] Added recovery lookup using provider and public ID after persistence errors.
+- [x] Reused an existing database record only after verifying provider, public ID, and provider asset ID.
+- [x] Retained Cloudinary assets when database persistence outcomes were uncertain.
+- [x] Added best-effort reconciliation logging.
+- [x] Preserved available provider identifiers in uncertain upload errors.
+- [x] Kept `mimeType` descriptive of the validated original input and `format` descriptive of the stored provider output.
+
+### Batches 5B.5–5B.7 — Image Variants
+
+- [x] Implemented thumbnail (320 × 320), card (640 × 480), and content (up to 1440px wide) WebP variants.
+- [x] Applied centered cover cropping for thumbnail and card variants.
+- [x] Preserved aspect ratio for content variants without cropping.
+- [x] Prevented upscaling and recorded actual output dimensions and provider-stored byte sizes.
+- [x] Uploaded variants sequentially under deterministic IDs associated with the original media asset.
+- [x] Kept individual variant failures isolated so other variants can continue.
+- [x] Used independent variant reconciliation in the final implementation. The earlier bulk-transaction approach is superseded by Batch 5B.8.
+
+### Batch 5B.8 — Variant Reconciliation & Reporting
+
+- [x] Verified stored Cloudinary variant content against generated image buffers.
+- [x] Detected content conflicts rather than silently accepting different assets.
+- [x] Reconciled variants independently using `(mediaId, variantKey)`.
+- [x] Accepted matching database records and reported mismatches.
+- [x] Added recovery lookup after transaction errors.
+- [x] Retained provider assets when persistence outcomes remained uncertain.
+- [x] Added explicit per-variant outcomes:
+  - `persisted`
+  - `failed`
+  - `conflict`
+  - `reconciliation_required`
+  - `persistence_unknown`
+- [x] Returned no potentially stale media detail snapshot when persistence remained uncertain.
+- [x] Kept `MediaVariant.fileSize` descriptive of provider-stored bytes.
+
+### Batch 5B.9 — Conflict Classification & Documentation
+
+- [x] Added specific identity-conflict classification for original and variant assets.
+- [x] Preserved separate failure and uncertainty classifications.
+- [x] Documented independent variant reconciliation and recovery behavior.
+- [x] Updated implementation documentation.
+
+### Final Static Integration Review
+
+- [x] Reviewed upload middleware, image processor, provider contracts, Cloudinary provider, upload service, and media repository together.
+- [x] Static integration review passed; no immediate code changes were required.
+- [x] Latest API TypeScript check passed:
+  `npx.cmd tsc -p apps/api/tsconfig.json --noEmit`
+
+Files created:
+- `apps/api/src/services/media/media-provider.types.ts`
+- `apps/api/src/services/media/cloudinary.provider.ts`
+- `apps/api/src/modules/media/media.upload.types.ts`
+- `apps/api/src/modules/media/image-processor.ts`
+- `apps/api/src/middlewares/media-upload.middleware.ts`
+- `apps/api/src/modules/media/media-upload.service.ts`
+
+Files modified:
+- `apps/api/src/config/env.ts`
+- `apps/api/package.json`
+- `package-lock.json`
+- `.env.example`
+- `apps/api/src/modules/media/media.repository.ts`
+- `apps/api/src/modules/media/media.service.ts`
+
+Recovery & known limitations:
+- Uncertain provider or database outcomes require manual reconciliation.
+- Automatic Cloudinary cleanup/deletion is not implemented in the current workflow.
+- A lost provider response without recoverable identifiers may require manual provider-side investigation.
+- The current MediaVariant schema does not have a separate provider asset-ID or failure-status column.
+- Duplicate original uploads are not automatically deduplicated.
+- Stored-content verification introduces additional provider network requests.
+- Concurrent image processing may create memory pressure, especially near the 40-megapixel limit. Processing concurrency limits and upload rate limiting remain future production-hardening considerations.
+
+Verification deferred (not run):
+- Live Cloudinary upload and stored-content verification.
+- Full multipart upload API tests.
+- Database failure injection and uncertain-transaction recovery tests.
+- Concurrent upload and duplicate-identity tests.
+- Runtime variant generation and persistence tests against the actual database.
+- Memory/load testing and production concurrency testing.
+- Staging and production verification.
+
+**Batch 5B conclusion:** Implementation and static integration review are complete. Runtime, database recovery, and live Cloudinary verification remain pending. No new Prisma schema or migration changes were required for this batch.
+
+## Batch 5C.2A — Additive schema preparation (implemented)
+
+- Added the deletion lifecycle, durable item and attempt history, reference inventory, unresolved references and index-state schema. Added `DELETING` to `MediaStatus`.
+- Prepared `prisma/migrations/20261229000100_add_media_deletion_inventory/migration.sql` from the schema diff. The migration has not been applied.
+- Prisma schema validation and API TypeScript checking passed. The TypeScript check used the existing generated client; regenerate the client as part of the approved deployment workflow.
+- Reference extraction, backfill, coordinated writers, deletion services and provider execution remain deferred. Global incomplete coverage or unresolved references must block all deletion.
+
+## Batch 5C.2B — Reference extraction and inventory components
+
+- Added deterministic SHA-256 source and candidate fingerprints, preserving array order and exact candidate values.
+- Added Tiptap, HTML (parse5), structured ID, SEO and configuration extraction with separate source locations for repeated occurrences. Tiptap documents are checked against the existing article schema; invalid documents retain incomplete coverage.
+- Added original and variant URL mapping, unresolved results and conservative incomplete coverage for unsupported structures.
+- Added an inventory-only, transaction-owned multi-owner refresh. It locks the index first, declared sources in deterministic order, and the union of old and resolved media targets in ascending UUID order. It rereads source fingerprints before replacing inventory. The unrestricted source-write callback was removed.
+- Added supplemental assessment for affiliate links, menu items and redirects. The approved owner enum has no entries for these tables, so managed or unresolved references there must block readiness until an approved persistence strategy exists.
+- Ordinary navigation and canonical URLs are inventoried when they match managed media. Audit snapshots, media asset metadata and variant transformation data are excluded from cross-asset ownership under the current source model.
+- Added parse5 as a direct API dependency and regenerated Prisma Client from the approved schema. The API TypeScript check passed. No migration was applied or database operation run.
+- Source write paths are not yet coordinated. Backfill, global readiness assessment, writer integration and deletion remain deferred. Do not mark the index READY or enable deletion in this batch.
+- Configuration JSON without a known structure remains incomplete. Runtime and database verification remain deferred.
+- Media-bearing URLs and ambiguous relative URLs remain unresolved when unmapped. Embedded HTML, CSS, unsupported HTML constructs and uncertain srcset syntax block complete coverage.
+- Inventory refresh accepts owner IDs only and exposes no transaction client or source-write callback. It refuses READY indexes and missing sources. Atomic source-write integration is not available through this API yet.
+- Future coordinated writers must account for declared and nested/cascaded source changes, related-domain and implicit foreign-key locks, and catalog changes. They must acquire the index and all relevant locks in a consistent order and persist source and inventory changes together. Existing writers remain uncoordinated, so the index must stay non-READY.
+- Navigation targets are excluded only for explicit page-route shapes on caller-supplied, approved origins. Unknown origins, relative URLs and ambiguous or media-looking targets remain unresolved. No navigation origins are trusted by default.
+- The srcset parser accepts a restricted ASCII subset and rejects Unicode whitespace, ambiguous separators, duplicate or mixed descriptors and unsupported syntax.
+- Supplemental owner enumeration is mandatory for future readiness. Any unexamined, managed or unresolved AffiliateLink, MenuItem or Redirect source blocks READY. Deletion remains disabled.
+- HTML iframes and Tiptap embed nodes always leave coverage incomplete until embedded content can be reliably inspected. Their URL candidates and independently extracted media references are retained; a matching READY asset does not establish embedded-document coverage.
 
 ## Completed / implemented according to the project handoff
 
 ### Foundation
+
 - [x] npm-workspaces monorepo established.
 - [x] Root TypeScript configuration established.
 - [x] Separate `apps/web`, `apps/admin`, and `apps/api` workspaces exist.
@@ -286,6 +456,7 @@ Uploads, deletion, Cloudinary integration, and folders remain unimplemented. Bat
 - [x] Initial Super Admin seed completed.
 
 ### Backend foundation
+
 - [x] Express 5 API server and `/api/v1/health` endpoints.
 - [x] Database health endpoint.
 - [x] Helmet, CORS, JSON parsing, CSRF middleware, centralized error middleware.
@@ -296,47 +467,92 @@ Uploads, deletion, Cloudinary integration, and folders remain unimplemented. Bat
 - [x] User Management API implemented.
 - [x] Role Management API implemented.
 - [x] Permission Management API implemented.
+- [x] Categories and Tags APIs implemented.
+- [x] Core Article Management API implemented.
+- [x] Article workflow and revision APIs implemented.
+- [x] Author Profiles API implemented in source; migration and permission SQL still pending.
+- [x] Media Library read/list/update API implemented.
+- [x] Media upload orchestration, Sharp processing, Cloudinary integration, and variant persistence implemented in source; runtime verification pending.
 
 ### Verification known from prior work
+
 - [x] API TypeScript checks passed after the User, Role, and Permission modules.
 - [x] Authentication flows were exercised in Thunder Client.
 - [x] User CRUD scenarios were tested, with some edge-case tests deferred.
 - [x] Role management scenarios were tested.
 - [x] Permission list, group filter, and single permission retrieval were tested.
+- [x] Static integration review of Batch 5B passed.
 - [ ] Permission-to-role assignment/removal tests were intentionally deferred.
 - [ ] Some user deletion/session-revocation edge-case tests were intentionally deferred.
+- [ ] Article, category, tag, author, and media API runtime tests remain deferred.
+- [ ] Live Cloudinary and media upload verification remain deferred.
 
 Do not claim every endpoint is fully tested. The owner has asked to defer remaining API tests and perform them later.
 
 ## Not yet implemented / remaining major work
 
-- [ ] Article Management UI (Core API accepted in Batch 3A; runtime tests deferred).
-- [ ] Article preview UI & scheduled-publish background worker (workflow & revision APIs implemented in Batch 3B; runtime tests deferred).
-- [ ] Tiptap editor integration and affiliate-button extension.
-- [ ] Category Management UI (API implemented in Batch 3C).
-- [ ] Tag Management UI (API implemented in Batch 3C).
-- [ ] Author Management UI (API implemented in Batch 4; migration & `author.manage` SQL pending approval; runtime tests deferred).
-- [ ] Media library, Cloudinary integration, Sharp processing, variants, safe deletion.
-- [ ] Affiliate link management, safe `/go/:affiliateLinkId` redirect, click tracking.
+### Backend and media completion
+
+- [ ] Official acceptance of Batch 5A and Batch 5B.
+- [ ] Apply AuthorProfile migration `20261228162302_add_author_profiles`.
+- [ ] Execute idempotent SQL to insert `author.manage` and assign it to `super-admin` only.
+- [ ] Media deletion with safe reference handling and provider cleanup.
+- [ ] Media folders, if retained in the final product scope.
+- [ ] Runtime verification of media upload, variants, Cloudinary, and database recovery.
+- [ ] Affiliate link management API.
+- [ ] Safe `/go/:affiliateLinkId` redirect and click tracking.
+- [ ] Scheduled article auto-publishing background worker.
+
+### Admin application
+
 - [ ] Admin dashboard foundation and all management screens.
+- [ ] Article Management UI.
+- [ ] Article preview UI.
+- [ ] Tiptap editor integration and affiliate-button extension.
+- [ ] Category Management UI.
+- [ ] Tag Management UI.
+- [ ] Author Management UI.
+- [ ] Media Library UI and upload experience.
+- [ ] Affiliate link management UI.
 - [ ] Global design/theme draft and publish workflow.
 - [ ] Navigation/menu management.
 - [ ] Dynamic homepage and static page/section management.
-- [ ] Public Next.js website and all public routes.
-- [ ] SEO, sitemap, robots, redirects, structured data.
-- [ ] Real article-view and affiliate-click analytics.
 - [ ] Notifications and audit-log UI/workflows where required.
+
+### Public application
+
+- [ ] Public Next.js website and all public routes.
+- [ ] Homepage and article listing pages.
+- [ ] Article detail pages and author/category/tag pages.
+- [ ] Search, latest, and popular content experiences.
+- [ ] About, contact, privacy, terms, and affiliate disclosure pages.
+- [ ] Public responsive design and theme integration.
+
+### SEO, analytics and production readiness
+
+- [ ] SEO, sitemap, robots, redirects, and structured data.
+- [ ] Real article-view and affiliate-click analytics.
 - [ ] Automated unit, integration, API, and end-to-end testing.
-- [ ] Security review, accessibility, responsive QA, performance optimization.
-- [ ] Production deployment, backups, restore verification, monitoring, documentation.
+- [ ] Security review and hardening.
+- [ ] Accessibility and responsive QA.
+- [ ] Performance optimization.
+- [ ] Production deployment.
+- [ ] Backups and restore verification.
+- [ ] Monitoring and operational documentation.
 
 ## Immediate next milestone
-Await owner approval to apply `prisma/migrations/20261228162302_add_author_profiles/migration.sql` and execute the idempotent `author.manage` SQL for `super-admin`, then proceed to the next backend domain (**Affiliate Links & safe `/go/:affiliateLinkId` tracking** or **Media Library**).
+
+1. Complete the documentation and acceptance review for Batch 5A and Batch 5B.
+2. Obtain owner approval before applying the pending AuthorProfile migration and executing the `author.manage` permission SQL.
+3. After approval, proceed with the next backend domain. Affiliate Links & safe `/go/:affiliateLinkId` tracking is a suitable next domain, subject to confirming the final dependency order.
+4. Keep routine API/runtime tests deferred until the dedicated testing phase, as agreed with the owner.
 
 ## Testing policy agreed with owner
+
 For the current implementation phase, the owner has chosen to defer routine Thunder Client/API endpoint testing until later. Continue implementing modules and run appropriate static checks (such as TypeScript and Prisma validation) when useful. Keep a clear list of deferred tests. Do not describe skipped tests as passed. A final dedicated testing phase is still required before production.
 
 ## Progress reporting
+
 After each milestone, update:
 - status (implemented / partially implemented / blocked);
 - files changed;

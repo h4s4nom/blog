@@ -36,6 +36,72 @@
     PROCESSING
     READY
     FAILED
+    DELETING
+  }
+
+  enum MediaDeletionStatus {
+    REQUESTED
+    PROCESSING
+    RECONCILIATION_REQUIRED
+    COMPLETED
+  }
+
+  enum MediaDeletionItemStatus {
+    PENDING
+    IN_PROGRESS
+    CONFIRMED_ABSENT
+    UNKNOWN
+    FAILED
+  }
+
+  enum MediaDeletionAttemptOutcome {
+    STARTED
+    CONFIRMED_ABSENT
+    UNKNOWN
+    FAILED
+  }
+
+  enum MediaReferenceKind {
+    FEATURED_IMAGE
+    AUTHOR_AVATAR
+    TIPTAP_ID
+    TIPTAP_URL
+    HTML_URL
+    SEO_IMAGE_URL
+    CONFIG_IMAGE_URL
+  }
+
+  enum MediaReferenceOwnerType {
+    ARTICLE
+    ARTICLE_REVISION
+    AUTHOR_PROFILE
+    CATEGORY
+    TAG
+    USER
+    PAGE
+    PAGE_SECTION
+    SITE_SETTING
+    DESIGN_CONFIGURATION
+    THEME_PRESET
+  }
+
+  enum MediaReferenceCoverage {
+    COMPLETE
+    INCOMPLETE
+  }
+
+  enum MediaReferenceIndexStatus {
+    BUILDING
+    READY
+    INCOMPLETE
+  }
+
+  enum MediaUnresolvedReason {
+    UNMAPPED_URL
+    AMBIGUOUS_URL
+    MISSING_MEDIA
+    ID_URL_MISMATCH
+    UNSUPPORTED_CONTENT
   }
 
   enum MediaResourceType {
@@ -534,6 +600,7 @@
     uploadedBy User @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
 
     variants         MediaVariant[]
+    references       MediaReference[]
     featuredArticles Article[]       @relation("ArticleFeaturedImage")
     avatarForAuthors AuthorProfile[] @relation("AuthorAvatar")
 
@@ -568,6 +635,143 @@
 
     @@unique([mediaId, variantKey])
     @@map("media_variants")
+  }
+
+  /// Durable request snapshot. The media and requester IDs intentionally have
+  /// no foreign keys so history survives removal of the source records.
+  model MediaDeletionRequest {
+    id            String              @id @default(uuid()) @db.Uuid
+    mediaId       String              @unique @db.Uuid
+    requestedById String              @db.Uuid
+    status        MediaDeletionStatus @default(REQUESTED)
+    createdAt     DateTime            @default(now()) @db.Timestamptz(6)
+    updatedAt     DateTime            @updatedAt @db.Timestamptz(6)
+    completedAt   DateTime?           @db.Timestamptz(6)
+    items         MediaDeletionItem[]
+
+    @@index([status, createdAt])
+    @@index([requestedById, createdAt])
+    @@map("media_deletion_requests")
+  }
+
+  /// Provider identifiers are snapshots, including for variants. Unknown
+  /// required identity fields must block execution rather than be guessed.
+  model MediaDeletionItem {
+    id              String                  @id @default(uuid()) @db.Uuid
+    requestId       String                  @db.Uuid
+    itemKey         String                  @db.VarChar(150)
+    provider        String                  @db.VarChar(50)
+    publicId        String                  @db.VarChar(500)
+    providerAssetId String?                 @db.VarChar(255)
+    resourceType    MediaResourceType
+    deliveryType    String                  @db.VarChar(50)
+    status          MediaDeletionItemStatus @default(PENDING)
+    attemptCount    Int                     @default(0)
+    lastAttemptAt   DateTime?               @db.Timestamptz(6)
+    confirmedAt     DateTime?               @db.Timestamptz(6)
+    leaseUntil      DateTime?               @db.Timestamptz(6)
+    leaseToken      String?                 @db.Uuid
+
+    request MediaDeletionRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+    attempts MediaDeletionAttempt[]
+
+    @@unique([requestId, itemKey])
+    @@unique([requestId, provider, publicId, resourceType, deliveryType])
+    @@index([status, leaseUntil])
+    @@map("media_deletion_items")
+  }
+
+  /// Append attempts rather than replacing history. An expired lease leaves
+  /// the external outcome unknown until reconciliation establishes it.
+  model MediaDeletionAttempt {
+    id            String                      @id @default(uuid()) @db.Uuid
+    itemId        String                      @db.Uuid
+    attemptNumber Int
+    outcome       MediaDeletionAttemptOutcome @default(STARTED)
+    actorId       String?                     @db.Uuid
+    failureCode   String?                     @db.VarChar(100)
+    evidenceCode  String?                     @db.VarChar(100)
+    startedAt     DateTime                    @default(now()) @db.Timestamptz(6)
+    finishedAt    DateTime?                   @db.Timestamptz(6)
+
+    item MediaDeletionItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+    @@unique([itemId, attemptNumber])
+    @@map("media_deletion_attempts")
+  }
+
+  /// Polymorphic owner coverage. COMPLETE requires extraction at the current
+  /// version. Source writes and inventory replacement must be atomic.
+  model MediaReferenceOwner {
+    ownerType         MediaReferenceOwnerType
+    ownerId           String                  @db.Uuid
+    coverage          MediaReferenceCoverage  @default(INCOMPLETE)
+    extractorVersion  Int
+    sourceFingerprint String?                 @db.VarChar(64)
+    updatedAt         DateTime                @updatedAt @db.Timestamptz(6)
+    references        MediaReference[]
+    unresolved        MediaUnresolvedReference[]
+
+    @@id([ownerType, ownerId])
+    @@index([coverage])
+    @@map("media_reference_owners")
+  }
+
+  model MediaReference {
+    id        String                  @id @default(uuid()) @db.Uuid
+    mediaId   String                  @db.Uuid
+    ownerType MediaReferenceOwnerType
+    ownerId   String                  @db.Uuid
+    kind      MediaReferenceKind
+    location  String                  @db.VarChar(512)
+    createdAt DateTime                @default(now()) @db.Timestamptz(6)
+
+    media MediaAsset @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+    owner MediaReferenceOwner @relation(fields: [ownerType, ownerId], references: [ownerType, ownerId], onDelete: Restrict)
+
+    @@unique([mediaId, ownerType, ownerId, kind, location])
+    @@index([ownerType, ownerId])
+    @@map("media_references")
+  }
+
+  /// Active unresolved locations block all deletion. Retrieve the source by
+  /// owner and location; fingerprints do not replace the original source.
+  model MediaUnresolvedReference {
+    id                   String                  @id @default(uuid()) @db.Uuid
+    ownerType            MediaReferenceOwnerType
+    ownerId              String                  @db.Uuid
+    kind                 MediaReferenceKind
+    location             String                  @db.VarChar(512)
+    reason               MediaUnresolvedReason
+    candidateFingerprint String?                 @db.VarChar(64)
+    createdAt            DateTime                @default(now()) @db.Timestamptz(6)
+    updatedAt            DateTime                @updatedAt @db.Timestamptz(6)
+
+    owner MediaReferenceOwner @relation(fields: [ownerType, ownerId], references: [ownerType, ownerId], onDelete: Restrict)
+
+    @@unique([ownerType, ownerId, kind, location])
+    @@index([reason])
+    @@map("media_unresolved_references")
+  }
+
+  /// Deletion requires the designated index row to be READY at the current
+  /// extractor version, all owners COMPLETE, no unresolved rows, and zero
+  /// references to the READY target. Missing state blocks deletion.
+  /// Lock index state first, source rows next, then media in ascending ID order.
+  /// Deletion initiation locks media FOR UPDATE and commits the request and
+  /// DELETING state together. These invariants require future write paths.
+  /// Writers hold index state FOR SHARE and media FOR SHARE. While READY,
+  /// reject incomplete extraction or unresolved references. Invalidation takes
+  /// index state FOR UPDATE from transaction entry. Provider work stays outside
+  /// transactions; hard deletion waits for every item to be CONFIRMED_ABSENT.
+  model MediaReferenceIndexState {
+    id               String                    @id @db.VarChar(50)
+    status           MediaReferenceIndexStatus @default(BUILDING)
+    extractorVersion Int
+    completedAt      DateTime?                 @db.Timestamptz(6)
+    updatedAt        DateTime                  @updatedAt @db.Timestamptz(6)
+
+    @@map("media_reference_index_state")
   }
 
   model AffiliateLink {
