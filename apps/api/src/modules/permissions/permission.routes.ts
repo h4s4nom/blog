@@ -10,9 +10,16 @@ import {
 
 import { authenticate } from "../auth/auth.middleware.js";
 import { requirePermission } from "../auth/authorization.middleware.js";
-import { validate } from "../../middlewares/validate.middleware.js";
+import {
+  validate,
+  validateQuery,
+  validateUuidParams,
+} from "../../middlewares/validate.middleware.js";
 
-import { rolePermissionSchema } from "./permission.validation.js";
+import {
+  permissionQuerySchema,
+  rolePermissionSchema,
+} from "./permission.validation.js";
 
 const router = Router();
 
@@ -20,12 +27,18 @@ const router = Router();
 router.use(authenticate);
 
 // List all permissions
-router.get("/", requirePermission("permission.view"), getPermissionsController);
+router.get(
+  "/",
+  requirePermission("permission.view"),
+  validateQuery(permissionQuerySchema),
+  getPermissionsController,
+);
 
 // Get a single permission
 router.get(
   "/:id",
   requirePermission("permission.view"),
+  validateUuidParams("id"),
   getPermissionByIdController,
 );
 
@@ -33,13 +46,15 @@ router.get(
 router.get(
   "/roles/:roleId",
   requirePermission("permission.view"),
+  validateUuidParams("roleId"),
   getRolePermissionsController,
 );
 
 // Assign permissions to a role
 router.post(
   "/roles/:roleId",
-  requirePermission("permission.assign"),
+  requirePermission("permission.manage"),
+  validateUuidParams("roleId"),
   validate(rolePermissionSchema),
   assignRolePermissionsController,
 );
@@ -47,7 +62,8 @@ router.post(
 // Remove permissions from a role
 router.delete(
   "/roles/:roleId",
-  requirePermission("permission.assign"),
+  requirePermission("permission.manage"),
+  validateUuidParams("roleId"),
   validate(rolePermissionSchema),
   removeRolePermissionsController,
 );

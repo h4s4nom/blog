@@ -168,10 +168,37 @@
 
     articleAuthors   ArticleAuthor[]
     articleRevisions ArticleRevision[] @relation("RevisionCreator")
+    authorProfile    AuthorProfile?
 
     @@index([status])
     @@index([createdAt])
     @@map("users")
+  }
+
+  // ============================================
+  // AUTHOR PROFILE
+  // ============================================
+
+  model AuthorProfile {
+    id            String  @id @default(uuid()) @db.Uuid
+    userId        String  @unique @db.Uuid
+    displayName   String  @db.VarChar(120)
+    slug          String  @unique @db.VarChar(150)
+    bio           String? @db.Text
+    avatarImageId String? @db.Uuid
+    websiteUrl    String? @db.VarChar(2048)
+    socialLinks   Json?   @db.JsonB
+    isActive      Boolean @default(true)
+
+    createdAt DateTime @default(now()) @db.Timestamptz(6)
+    updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+    user        User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+    avatarImage MediaAsset? @relation("AuthorAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
+
+    @@index([isActive])
+    @@index([avatarImageId])
+    @@map("author_profiles")
   }
 
   // ============================================
@@ -507,7 +534,8 @@
     uploadedBy User @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
 
     variants         MediaVariant[]
-    featuredArticles Article[]      @relation("ArticleFeaturedImage")
+    featuredArticles Article[]       @relation("ArticleFeaturedImage")
+    avatarForAuthors AuthorProfile[] @relation("AuthorAvatar")
 
     @@unique([provider, publicId])
     @@index([uploadedById])

@@ -11,9 +11,14 @@ import {
 
 import { authenticate } from "../auth/auth.middleware.js";
 import { requirePermission } from "../auth/authorization.middleware.js";
-import { validate } from "../../middlewares/validate.middleware.js";
+import {
+  validate,
+  validateQuery,
+  validateUuidParams,
+} from "../../middlewares/validate.middleware.js";
 
 import {
+  roleQuerySchema,
   createRoleSchema,
   updateRoleSchema,
 } from "./role.validation.js";
@@ -35,6 +40,7 @@ router.post(
 router.get(
   "/",
   requirePermission("role.view"),
+  validateQuery(roleQuerySchema),
   getRolesController,
 );
 
@@ -42,6 +48,7 @@ router.get(
 router.patch(
   "/:id",
   requirePermission("role.update"),
+  validateUuidParams("id"),
   validate(updateRoleSchema),
   updateRoleController,
 );
@@ -50,6 +57,7 @@ router.patch(
 router.delete(
   "/:id",
   requirePermission("role.delete"),
+  validateUuidParams("id"),
   deleteRoleController,
 );
 
@@ -57,6 +65,7 @@ router.delete(
 router.get(
   "/:id",
   requirePermission("role.view"),
+  validateUuidParams("id"),
   getRoleByIdController,
 );
 

@@ -1,15 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-
-const allowedOrigins = [
-  process.env.WEB_URL,
-  process.env.ADMIN_URL,
-  "http://localhost:3000",
-  "http://localhost:3001",
-].filter((origin): origin is string => Boolean(origin));
-
-const allowedOriginSet = new Set(
-  allowedOrigins.map((origin) => new URL(origin).origin),
-);
+import { env } from "../config/env.js";
 
 export const csrfProtection = (
   req: Request,
@@ -39,7 +29,7 @@ export const csrfProtection = (
     requestOrigin = null;
   }
 
-  if (!requestOrigin || !allowedOriginSet.has(requestOrigin)) {
+  if (!requestOrigin || !env.allowedOrigins.has(requestOrigin)) {
      
     res.status(403).json({
       success: false,

@@ -1,10 +1,11 @@
 
 import { z } from "zod";
+import { positiveQueryInt } from "../../middlewares/validate.middleware.js";
 
 // Validate permission listing query
 export const permissionQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  page: positiveQueryInt(1),
+  limit: positiveQueryInt(20, 100),
   search: z.string().trim().optional(),
   group: z.string().trim().optional(),
 });

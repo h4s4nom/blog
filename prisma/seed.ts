@@ -77,6 +77,7 @@ const permissions = [
 
   { key: "category.manage", name: "Manage Categories", group: "CONTENT" },
   { key: "tag.manage", name: "Manage Tags", group: "CONTENT" },
+  { key: "author.manage", name: "Manage Authors", group: "CONTENT" },
 
   { key: "media.manage", name: "Manage Media", group: "MEDIA" },
 

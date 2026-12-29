@@ -13,15 +13,21 @@ import { AppError } from "../../utils/app-error.js";
 
 // Get all permissions
 export const getPermissionsController = async (
-  req: Request,
+  _req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 20;
-    const search = req.query.search as string | undefined;
-    const group = req.query.group as string | undefined;
+    const query = (res.locals.query ?? {}) as {
+      page?: number;
+      limit?: number;
+      search?: string;
+      group?: string;
+    };
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const search = query.search || undefined;
+    const group = query.group || undefined;
 
     const result = await getAllPermissions(page, limit, search, group);
 
@@ -138,3 +144,4 @@ export const removeRolePermissionsController = async (
     next(error);
   }
 };
+ 

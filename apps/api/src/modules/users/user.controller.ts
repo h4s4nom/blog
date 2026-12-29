@@ -8,6 +8,33 @@ import {
 } from "./user.service.js";
 import { AppError } from "../../utils/app-error.js";
 
+// Safely extract role slugs from the authenticated user (fail-closed)
+const getRequesterRoleSlugs = (user: unknown): string[] => {
+  if (!user || typeof user !== "object" || !("roles" in user)) {
+    return [];
+  }
+
+  const roles = (user as { roles?: unknown }).roles;
+
+  if (!Array.isArray(roles)) {
+    return [];
+  }
+
+  return roles
+    .map((item) =>
+      item &&
+      typeof item === "object" &&
+      "role" in item &&
+      item.role &&
+      typeof item.role === "object" &&
+      "slug" in item.role &&
+      typeof item.role.slug === "string"
+        ? item.role.slug
+        : null,
+    )
+    .filter((slug): slug is string => slug !== null);
+};
+
 // GET /api/v1/users
 export const getUsersController = async (
   req: Request,
@@ -104,7 +131,22 @@ export const createUserController = async (
   next: NextFunction,
 ) => {
   try {
-    const user = await createUser(req.body);
+    const requester = res.locals.user;
+
+    if (!requester) {
+      throw new AppError("Authentication required", 401);
+    }
+
+    const requesterPermissions: string[] = Array.isArray(res.locals.permissions)
+      ? res.locals.permissions
+      : [];
+    const requesterRoleSlugs = getRequesterRoleSlugs(requester);
+
+    const user = await createUser(
+      req.body,
+      requesterPermissions,
+      requesterRoleSlugs,
+    );
 
     res.status(201).json({
       success: true,
@@ -129,7 +171,24 @@ export const updateUserController = async (
       throw new AppError("Invalid user ID", 400);
     }
 
-    const user = await updateUser(id, req.body);
+    const requester = res.locals.user;
+
+    if (!requester) {
+      throw new AppError("Authentication required", 401);
+    }
+
+    const requesterPermissions: string[] = Array.isArray(res.locals.permissions)
+      ? res.locals.permissions
+      : [];
+    const requesterRoleSlugs = getRequesterRoleSlugs(requester);
+
+    const user = await updateUser(
+      id,
+      req.body,
+      requester.id,
+      requesterPermissions,
+      requesterRoleSlugs,
+    );
 
     res.status(200).json({
       success: true,
@@ -159,7 +218,9 @@ export const deleteUserController = async (
       throw new AppError("Authentication required", 401);
     }
 
-    const user = await deleteUser(id, requester.id);
+    const requesterRoleSlugs = getRequesterRoleSlugs(requester);
+
+    const user = await deleteUser(id, requester.id, requesterRoleSlugs);
 
     res.status(200).json({
       success: true,

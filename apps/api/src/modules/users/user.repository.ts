@@ -1,6 +1,7 @@
 
 import { prisma } from "../../config/database.js";
 import type { Prisma } from "@prisma/client";
+import { AppError } from "../../utils/app-error.js";
 
 // Find users with pagination and filters
 export const findAllUsers = (
@@ -84,6 +85,26 @@ export const findRolesByIds = (roleIds: string[]) => {
     },
     select: {
       id: true,
+      slug: true,
+    },
+  });
+};
+
+// Count active users assigned to a role within a transaction
+const countActiveUsersByRoleSlug = (
+  tx: Prisma.TransactionClient,
+  roleSlug: string,
+) => {
+  return tx.user.count({
+    where: {
+      status: "ACTIVE",
+      roles: {
+        some: {
+          role: {
+            slug: roleSlug,
+          },
+        },
+      },
     },
   });
 };
@@ -95,12 +116,31 @@ type UpdateUserData = {
   roleIds?: string[];
 };
 
+type UserMutationOptions = {
+  protectLastSuperAdminRoleSlug?: string;
+};
+
 export const updateUser = (
   id: string,
   data: UpdateUserData,
+  options: UserMutationOptions = {},
 ) => {
   return prisma.$transaction(async (tx) => {
-    return tx.user.update({
+    if (options.protectLastSuperAdminRoleSlug) {
+      const activeSuperAdminCount = await countActiveUsersByRoleSlug(
+        tx,
+        options.protectLastSuperAdminRoleSlug,
+      );
+
+      if (activeSuperAdminCount <= 1) {
+        throw new AppError(
+          "Cannot deactivate or remove the Super Admin role from the last active Super Admin",
+          409,
+        );
+      }
+    }
+
+    const user = await tx.user.update({
       where: { id },
       data: {
         ...(data.name !== undefined && { name: data.name }),
@@ -140,6 +180,20 @@ export const updateUser = (
         },
       },
     });
+
+    if (data.status !== undefined && data.status !== "ACTIVE") {
+      await tx.session.updateMany({
+        where: {
+          userId: id,
+          revokedAt: null,
+        },
+        data: {
+          revokedAt: new Date(),
+        },
+      });
+    }
+
+    return user;
   });
 };
 
@@ -204,8 +258,22 @@ export const findUserByEmail = (email: string) => {
 
 // Soft delete user
 
-export const deleteUser = (id: string) =>
+export const deleteUser = (id: string, options: UserMutationOptions = {}) =>
   prisma.$transaction(async (tx) => {
+    if (options.protectLastSuperAdminRoleSlug) {
+      const activeSuperAdminCount = await countActiveUsersByRoleSlug(
+        tx,
+        options.protectLastSuperAdminRoleSlug,
+      );
+
+      if (activeSuperAdminCount <= 1) {
+        throw new AppError(
+          "Cannot deactivate the last active Super Admin",
+          409,
+        );
+      }
+    }
+
     // Deactivate user
     const user = await tx.user.update({
       where: { id },

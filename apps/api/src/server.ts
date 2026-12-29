@@ -1,3 +1,4 @@
+import { env } from "./config/env.js";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -8,24 +9,36 @@ import { csrfProtection } from "./middlewares/csrf.middleware.js";
 import { errorMiddleware } from "./middlewares/error.middleware.js";
 import roleRoutes from "./modules/roles/role.routes.js";
 import permissionRoutes from "./modules/permissions/permission.routes.js";
-
-
-
+import categoryRoutes from "./modules/categories/category.routes.js";
+import tagRoutes from "./modules/tags/tag.routes.js";
+import articleRoutes from "./modules/articles/article.routes.js";
+import authorRoutes from "./modules/authors/author.routes.js";
+import mediaRoutes from "./modules/media/media.routes.js";
 
 const app = express();
 
-const PORT = process.env.API_PORT || 4000;
+app.set("trust proxy", env.trustProxy);
+app.set("json replacer", (_key: string, value: unknown) =>
+  typeof value === "bigint" ? value.toString() : value,
+);
 
 app.use(helmet());
 
 app.use(
   cors({
-    origin: ["http://localhost:3000", "http://localhost:3001"],
+    origin: (origin, callback) => {
+      if (!origin || env.allowedOrigins.has(origin)) {
+        callback(null, true);
+        return;
+      }
+
+      callback(null, false);
+    },
     credentials: true,
   }),
 );
 
-app.use(express.json());
+app.use(express.json({ limit: "2mb" }));
 
 app.use(csrfProtection);
 
@@ -34,6 +47,11 @@ app.use("/api/v1/users", userRoutes);
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/roles", roleRoutes);
 app.use("/api/v1/permissions", permissionRoutes);
+app.use("/api/v1/categories", categoryRoutes);
+app.use("/api/v1/tags", tagRoutes);
+app.use("/api/v1/articles", articleRoutes);
+app.use("/api/v1/authors", authorRoutes);
+app.use("/api/v1/media", mediaRoutes);
 
 // API health check
 app.get("/api/v1/health", (_req, res) => {
@@ -67,8 +85,57 @@ app.get("/api/v1/health/db", async (_req, res) => {
 });
 
 
+// Handle unknown routes with a JSON 404 response
+app.use((_req, res) => {
+  res.status(404).json({
+    success: false,
+    message: "Route not found",
+  });
+});
+
 app.use(errorMiddleware);
 
-app.listen(PORT, () => {
-  console.log(`API running at http://localhost:${PORT}`);
+const server = app.listen(env.port, () => {
+  console.log(`API running at http://localhost:${env.port}`);
 });
+
+server.on("error", (error: NodeJS.ErrnoException) => {
+  console.error("Failed to start API server:", error.message);
+  process.exit(1);
+});
+
+let isShuttingDown = false;
+
+const shutdown = (signal: NodeJS.Signals) => {
+  if (isShuttingDown) {
+    return;
+  }
+
+  isShuttingDown = true;
+  console.log(`Received ${signal}. Shutting down gracefully...`);
+
+  const forceExitTimer = setTimeout(() => {
+    console.error("Forced shutdown after timeout.");
+    process.exit(1);
+  }, 10_000);
+  forceExitTimer.unref();
+
+  server.close(async (closeError) => {
+    if (closeError) {
+      console.error("Error closing HTTP server:", closeError);
+      process.exitCode = 1;
+    }
+
+    try {
+      await prisma.$disconnect();
+    } catch (disconnectError) {
+      console.error("Error disconnecting database:", disconnectError);
+      process.exitCode = 1;
+    } finally {
+      clearTimeout(forceExitTimer);
+    }
+  });
+};
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));

@@ -1,5 +1,13 @@
 
 import { z } from "zod";
+import { positiveQueryInt } from "../../middlewares/validate.middleware.js";
+
+// Validate role listing query
+export const roleQuerySchema = z.object({
+  page: positiveQueryInt(1),
+  limit: positiveQueryInt(20, 100),
+  search: z.string().trim().optional(),
+});
 
 // Create role validation
 export const createRoleSchema = z.object({

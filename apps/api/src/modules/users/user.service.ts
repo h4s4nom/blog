@@ -13,6 +13,8 @@ import { hashPassword } from "../../utils/password.js";
 import { AppError } from "../../utils/app-error.js";
 import type { Prisma } from "@prisma/client";
 
+const SUPER_ADMIN_ROLE_SLUG = "super-admin";
+
 // Get users with pagination and filters
 export const getAllUsers = async (
   page = 1,
@@ -93,21 +95,25 @@ export const getUserByEmail = async (email: string) => {
 };
 
 // Create a new user
-export const createUser = async (data: {
-  name: string;
-  email: string;
-  password: string;
-  roleIds: string[];
-}) => {
+export const createUser = async (
+  data: {
+    name: string;
+    email: string;
+    password: string;
+    roleIds: string[];
+  },
+  requesterPermissions: string[] = [],
+  requesterRoleSlugs: string[] = [],
+) => {
+  if (!requesterPermissions.includes("user.manage_roles")) {
+    throw new AppError("You do not have permission to assign roles", 403);
+  }
+
+  const requesterIsSuperAdmin = requesterRoleSlugs.includes(
+    SUPER_ADMIN_ROLE_SLUG,
+  );
   const name = data.name.trim();
   const email = data.email.trim().toLowerCase();
-
-  // Check for duplicate email
-  const existingUser = await findUserByEmail(email);
-
-  if (existingUser) {
-    throw new AppError("Email already exists", 409);
-  }
 
   // Remove duplicate role IDs
   const roleIds = [...new Set(data.roleIds)];
@@ -117,6 +123,24 @@ export const createUser = async (data: {
 
   if (roles.length !== roleIds.length) {
     throw new AppError("One or more role IDs are invalid", 400);
+  }
+
+  // Only a Super Admin may assign the super-admin role
+  if (
+    !requesterIsSuperAdmin &&
+    roles.some((role) => role.slug === SUPER_ADMIN_ROLE_SLUG)
+  ) {
+    throw new AppError(
+      "Only a Super Admin can assign the Super Admin role",
+      403,
+    );
+  }
+
+  // Check for duplicate email
+  const existingUser = await findUserByEmail(email);
+
+  if (existingUser) {
+    throw new AppError("Email already exists", 409);
   }
 
   // Hash password using Argon2id
@@ -155,12 +179,39 @@ export const updateUser = async (
     status?: "PENDING" | "ACTIVE" | "SUSPENDED" | "DEACTIVATED";
     roleIds?: string[];
   },
+  requesterId: string,
+  requesterPermissions: string[] = [],
+  requesterRoleSlugs: string[] = [],
 ) => {
   // Check whether the user exists
   const existingUser = await findUserById(id);
 
   if (!existingUser) {
     throw new AppError("User not found", 404);
+  }
+
+  const requesterIsSuperAdmin = requesterRoleSlugs.includes(
+    SUPER_ADMIN_ROLE_SLUG,
+  );
+  const targetIsSuperAdmin = existingUser.roles.some(
+    ({ role }) => role.slug === SUPER_ADMIN_ROLE_SLUG,
+  );
+
+  // Only a Super Admin may modify an existing Super Admin account
+  if (targetIsSuperAdmin && !requesterIsSuperAdmin) {
+    throw new AppError(
+      "Only a Super Admin can modify a Super Admin account",
+      403,
+    );
+  }
+
+  // Prevent self-status changes via PATCH
+  if (
+    id === requesterId &&
+    data.status !== undefined &&
+    data.status !== existingUser.status
+  ) {
+    throw new AppError("You cannot change your own account status", 400);
   }
 
   // Prepare update data
@@ -192,21 +243,58 @@ export const updateUser = async (
     updateData.status = data.status;
   }
 
+  let removesSuperAdminRole = false;
+
   if (data.roleIds !== undefined) {
     const roleIds = [...new Set(data.roleIds)];
+    const existingRoleIds = existingUser.roles.map(({ role }) => role.id).sort();
+    const nextRoleIds = [...roleIds].sort();
+    const rolesChanged =
+      existingRoleIds.length !== nextRoleIds.length ||
+      existingRoleIds.some((roleId, index) => roleId !== nextRoleIds[index]);
 
-    // Validate role IDs
-    const roles = await findRolesByIds(roleIds);
-
-    if (roles.length !== roleIds.length) {
-      throw new AppError("One or more role IDs are invalid", 400);
+    if (rolesChanged && !requesterPermissions.includes("user.manage_roles")) {
+      throw new AppError("You do not have permission to manage user roles", 403);
     }
 
-    updateData.roleIds = roleIds;
+    if (rolesChanged) {
+      // Validate role IDs
+      const roles = await findRolesByIds(roleIds);
+
+      if (roles.length !== roleIds.length) {
+        throw new AppError("One or more role IDs are invalid", 400);
+      }
+
+      const nextHasSuperAdmin = roles.some(
+        (role) => role.slug === SUPER_ADMIN_ROLE_SLUG,
+      );
+
+      // Only a Super Admin may assign the super-admin role
+      if (nextHasSuperAdmin && !requesterIsSuperAdmin) {
+        throw new AppError(
+          "Only a Super Admin can assign the Super Admin role",
+          403,
+        );
+      }
+
+      removesSuperAdminRole = !nextHasSuperAdmin;
+      updateData.roleIds = roleIds;
+    }
   }
 
+  const isCurrentlyActiveSuperAdmin =
+    existingUser.status === "ACTIVE" && targetIsSuperAdmin;
+  const deactivatesUser =
+    data.status !== undefined && data.status !== "ACTIVE";
+  const protectLastSuperAdminRoleSlug =
+    isCurrentlyActiveSuperAdmin && (deactivatesUser || removesSuperAdminRole)
+      ? SUPER_ADMIN_ROLE_SLUG
+      : undefined;
+
   // Update user in database
-  const user = await updateUserRepository(id, updateData);
+  const user = await updateUserRepository(id, updateData, {
+    protectLastSuperAdminRoleSlug,
+  });
 
   // Return safe user data
   return {
@@ -226,7 +314,11 @@ export const updateUser = async (
   };
 };
 
-export const deleteUser = async (id: string, requesterId: string) => {
+export const deleteUser = async (
+  id: string,
+  requesterId: string,
+  requesterRoleSlugs: string[] = [],
+) => {
   // Prevent self-deactivation
   if (id === requesterId) {
     throw new AppError("You cannot deactivate your own account", 400);
@@ -239,12 +331,34 @@ export const deleteUser = async (id: string, requesterId: string) => {
     throw new AppError("User not found", 404);
   }
 
+  const requesterIsSuperAdmin = requesterRoleSlugs.includes(
+    SUPER_ADMIN_ROLE_SLUG,
+  );
+  const targetIsSuperAdmin = existingUser.roles.some(
+    ({ role }) => role.slug === SUPER_ADMIN_ROLE_SLUG,
+  );
+
+  // Only a Super Admin may deactivate an existing Super Admin account
+  if (targetIsSuperAdmin && !requesterIsSuperAdmin) {
+    throw new AppError(
+      "Only a Super Admin can deactivate a Super Admin account",
+      403,
+    );
+  }
+
   // Prevent repeated deactivation
   if (existingUser.status === "DEACTIVATED") {
     throw new AppError("User is already deactivated", 400);
   }
 
-  const result = await deleteUserRepository(id);
+  const isCurrentlyActiveSuperAdmin =
+    existingUser.status === "ACTIVE" && targetIsSuperAdmin;
+
+  const result = await deleteUserRepository(id, {
+    protectLastSuperAdminRoleSlug: isCurrentlyActiveSuperAdmin
+      ? SUPER_ADMIN_ROLE_SLUG
+      : undefined,
+  });
 
   return {
     id: result.user.id,

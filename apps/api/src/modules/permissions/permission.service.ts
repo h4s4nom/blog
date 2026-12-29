@@ -83,6 +83,10 @@ export const assignRolePermissions = async (
     throw new AppError("Role not found", 404);
   }
 
+  if (role.isSystem) {
+    throw new AppError("System role permissions cannot be modified", 403);
+  }
+
   const uniquePermissionIds = [...new Set(permissionIds)];
 
   const existingPermissions = await prisma.permission.findMany({
@@ -119,6 +123,10 @@ export const removeRolePermissions = async (
 
   if (!role) {
     throw new AppError("Role not found", 404);
+  }
+
+  if (role.isSystem) {
+    throw new AppError("Permissions cannot be removed from system roles", 403);
   }
 
   const uniquePermissionIds = [...new Set(permissionIds)];

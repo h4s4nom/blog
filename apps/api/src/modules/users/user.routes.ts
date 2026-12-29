@@ -10,7 +10,10 @@ import {
 
 import { authenticate } from "../auth/auth.middleware.js";
 import { requirePermission } from "../auth/authorization.middleware.js";
-import { validate } from "../../middlewares/validate.middleware.js";
+import {
+  validate,
+  validateUuidParams,
+} from "../../middlewares/validate.middleware.js";
 import {
   createUserSchema,
   updateUserSchema,
@@ -36,6 +39,7 @@ router.get("/", requirePermission("user.view"), getUsersController);
 router.patch(
   "/:id",
   requirePermission("user.update"),
+  validateUuidParams("id"),
   validate(updateUserSchema),
   updateUserController,
 );
@@ -44,10 +48,16 @@ router.patch(
 router.delete(
   "/:id",
   requirePermission("user.delete"),
+  validateUuidParams("id"),
   deleteUserController,
 );
 
 // Get individual user — requires user.view permission
-router.get("/:id", requirePermission("user.view"), getUserByIdController);
+router.get(
+  "/:id",
+  requirePermission("user.view"),
+  validateUuidParams("id"),
+  getUserByIdController,
+);
 
 export default router;
